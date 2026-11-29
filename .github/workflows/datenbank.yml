@@ -102,6 +102,8 @@ jobs:
         run: |
           echo "=== Server-Funktion"; cat /tmp/funktionen.log || true
           echo "=== Anmeldung (letzte 60 Zeilen)"; docker logs supabase_auth_juki-planer 2>&1 | tail -60 || true
+          echo "=== Mail-Einstellungen der Anmeldung"
+          docker inspect supabase_auth_juki-planer --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E 'MAILER_(SUBJECTS|TEMPLATES|OTP)|SITE_URL' | cut -c1-200 || true
 
   einspielen:
     name: In juki-test einspielen
