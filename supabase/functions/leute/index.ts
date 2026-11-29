@@ -29,6 +29,15 @@ const oeffentlich = schluessel('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY')
 const GEHEIM = geheim.wert
 const OEFFENTLICH = oeffentlich.wert
 
+// Neue Schlüssel (sb_secret_…) sind keine JWTs und dürfen nur im Header „apikey“ stehen.
+// Manche Versionen von supabase-js schicken sie zusätzlich als „Authorization: Bearer …“ –
+// das lehnt Supabase ab. Darum entfernen wir genau diesen Header vor jeder Anfrage.
+const nurApikey: typeof fetch = (eingabe, init = {}) => {
+  const kopf = new Headers(init.headers)
+  if (kopf.get('Authorization') === `Bearer ${GEHEIM}`) kopf.delete('Authorization')
+  return fetch(eingabe, { ...init, headers: kopf })
+}
+
 // Nur Art und Herkunft protokollieren, nie den Schlüssel selbst
 const art = (k: string) => (!k ? 'leer' : k.startsWith('sb_secret_') ? 'sb_secret' : k.startsWith('sb_publishable_') ? 'sb_publishable' : k.startsWith('eyJ') ? 'JWT' : 'unbekannt')
 console.log(`leute: geheimer Schlüssel aus ${geheim.quelle} (${art(GEHEIM)}), öffentlicher aus ${oeffentlich.quelle} (${art(OEFFENTLICH)})`)
@@ -235,7 +244,10 @@ Deno.serve(async (req) => {
     const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
     if (!jwt) throw new Hinweis(401, 'Bitte melde dich an.')
 
-    const admin = createClient(URL, GEHEIM, { auth: { persistSession: false, autoRefreshToken: false } })
+    const admin = createClient(URL, GEHEIM, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: nurApikey },
+    })
     const { data: wer, error: werFehler } = await admin.auth.getUser(jwt)
     if (werFehler || !wer.user) throw new Hinweis(401, 'Bitte melde dich neu an.')
 
@@ -259,7 +271,7 @@ Deno.serve(async (req) => {
     // Kommt die Funktion mit dem geheimen Schlüssel an die Datenbank? (nötig zum Anlegen von Konten)
     const probe = await admin.from('personen').select('id', { count: 'exact', head: true })
     if (probe.error) {
-      console.error(`leute: geheimer Schlüssel (${geheim.quelle}, ${art(GEHEIM)}) wird von der Datenbank abgelehnt`, probe.error)
+      console.error(`leute: geheimer Schlüssel (${geheim.quelle}, ${art(GEHEIM)}) wird von der Datenbank abgelehnt (Status ${probe.status})`, probe.error)
       throw new Hinweis(500, 'Die Server-Funktion kommt nicht an die Datenbank (geheimer Schlüssel). Bitte Claude Bescheid geben.')
     }
 
