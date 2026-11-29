@@ -3,11 +3,12 @@ import type { ReactNode } from 'react'
 import { Icon, type IconName } from './Icon'
 import { UpdateHinweis } from './UpdateHinweis'
 import { istTest } from '../lib/config'
+import { useAnmeldung } from '../lib/anmeldung'
+import { Avatar } from './Bausteine'
 
 type NavPunkt = { pfad: string; label: string; icon: IconName; nurFuer?: 'technik' | 'leitung' }
 
-// Untere Leiste wie im Prototyp. "nurFuer" wird ab Etappe 3 (Login & Rollen) ausgewertet;
-// bis dahin sind zum Ausprobieren alle Punkte sichtbar.
+// Untere Leiste wie im Prototyp: Technik nur für Technik (und Leitung), Leute nur für die Leitung
 const navigation: NavPunkt[] = [
   { pfad: '/', label: 'Heute', icon: 'home' },
   { pfad: '/veranstaltungen', label: 'Veranstaltungen', icon: 'cal' },
@@ -16,11 +17,15 @@ const navigation: NavPunkt[] = [
 ]
 
 export function Layout() {
+  const { ich } = useAnmeldung()
+  const sichtbar = navigation.filter(
+    (n) => !n.nurFuer || (n.nurFuer === 'leitung' ? ich?.istLeitung : ich?.istTechnik || ich?.istLeitung),
+  )
   return (
     <div className="shell">
       <Outlet />
       <nav className="tabs" aria-label="Hauptnavigation">
-        {navigation.map((n) => (
+        {sichtbar.map((n) => (
           <NavLink key={n.pfad} to={n.pfad} end={n.pfad === '/'}>
             <Icon name={n.icon} />
             {n.label}
@@ -34,6 +39,7 @@ export function Layout() {
 
 /** Dunkler Kopfbereich jeder Seite */
 export function Kopf({ titel, sub, zurueck }: { titel: string; sub?: ReactNode; zurueck?: string }) {
+  const { ich } = useAnmeldung()
   return (
     <header className="top">
       <div className="hrow">
@@ -46,9 +52,16 @@ export function Kopf({ titel, sub, zurueck }: { titel: string; sub?: ReactNode; 
             JuKi Planer {istTest && <span className="badge-test">TEST</span>}
           </span>
         )}
-        <Link to="/status" className="hbtn" aria-label="Status und Version">
-          <Icon name="info" />
-        </Link>
+        <span style={{ display: 'flex', gap: 8 }}>
+          <Link to="/status" className="hbtn" aria-label="Status und Version">
+            <Icon name="info" />
+          </Link>
+          {ich && (
+            <Link to="/profil" className="profil-knopf" aria-label={`Profil von ${ich.name}`}>
+              <Avatar id={ich.id} name={ich.name} />
+            </Link>
+          )}
+        </span>
       </div>
       <h1>{titel}</h1>
       {sub && <div className="sub">{sub}</div>}

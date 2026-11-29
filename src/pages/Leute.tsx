@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Kopf } from '../components/Layout'
+import { Avatar, Sheet, datumKurz, useMeldung } from '../components/Bausteine'
+import { supabase } from '../lib/supabase'
+import { funktionsFehler, useAnmeldung } from '../lib/anmeldung'
+
+type Person = {
+  id: string
+  name: string
+  email: string | null
+  istLeitung: boolean
+  istTechnik: boolean
+  eingeladenAm: string
+  angemeldetAm: string | null
+  offeneAufgaben: number
+}
+
+type Rolle = 'mitglied' | 'technik' | 'leitung' | 'beides'
+const ROLLEN: [Rolle, string][] = [
+  ['mitglied', 'Mitglied'],
+  ['technik', 'Technik'],
+  ['leitung', 'Leitung'],
+  ['beides', 'Leitung & Technik'],
+]
+const rolleVon = (p: { istLeitung: boolean; istTechnik: boolean }): Rolle =>
+  p.istLeitung && p.istTechnik ? 'beides' : p.istLeitung ? 'leitung' : p.istTechnik ? 'technik' : 'mitglied'
+const flags = (r: Rolle) => ({ ist_leitung: r === 'leitung' || r === 'beides', ist_technik: r === 'technik' || r === 'beides' })
+
+async function aufruf(aktion: string, daten: Record<string, unknown>): Promise<{ ok: true; meldung: string } | { ok: false; fehler: string }> {
+  const { data, error } = await supabase.functions.invoke('leute', { body: { aktion, ...daten } })
+  if (error) return { ok: false, fehler: await funktionsFehler(error) }
+  return { ok: true, meldung: String((data as { meldung?: string })?.meldung ?? 'Erledigt.') }
+}
+
+export function Leute() {
+  const { ich, neuLaden } = useAnmeldung()
+  const [leute, setLeute] = useState<Person[] | null>(null)
+  const [ladeFehler, setLadeFehler] = useState(false)
+  const [sheet, setSheet] = useState(false)
+  const [bestaetigen, setBestaetigen] = useState<{ id: string; art: 'entfernen' | 'zurueckziehen' } | null>(null)
+  const [beschaeftigt, setBeschaeftigt] = useState<string | null>(null)
+  const [meldung, zeigeMeldung] = useMeldung()
+
+  const laden = useCallback(async () => {
+    const [p, s, a] = await Promise.all([
+      supabase
+        .from('personen')
+        .select('id, name, ist_leitung, ist_technik, eingeladen_am, personen_emails(email)')
+        .is('entfernt_am', null)
+        .order('name'),
+      supabase.rpc('einladungsstatus'),
+      supabase.from('aufgaben').select('person_id').is('erledigt_am', null).not('person_id', 'is', null),
+    ])
+    if (p.error || s.error) {
+      setLadeFehler(true)
+      return
+    }
+    const angemeldet = new Map((s.data as { person_id: string; zuletzt_angemeldet_am: string | null }[]).map((x) => [x.person_id, x.zuletzt_angemeldet_am]))
+    const aufgaben = new Map<string, number>()
+    for (const x of (a.data ?? []) as { person_id: string }[]) aufgaben.set(x.person_id, (aufgaben.get(x.person_id) ?? 0) + 1)
+    setLeute(
+      p.data.map((x) => {
+        const m = x.personen_emails as unknown as { email: string } | { email: string }[] | null
+        return {
+          id: x.id,
+          name: x.name,
+          email: Array.isArray(m) ? (m[0]?.email ?? null) : (m?.email ?? null),
+          istLeitung: x.ist_leitung,
+          istTechnik: x.ist_technik,
+          eingeladenAm: x.eingeladen_am,
+          angemeldetAm: angemeldet.get(x.id) ?? null,
+          offeneAufgaben: aufgaben.get(x.id) ?? 0,
+        }
+      }),
+    )
+    setLadeFehler(false)
+  }, [])
+
+  useEffect(() => {
+    void laden()
+  }, [laden])
+
+  const rolleAendern = async (p: Person, r: Rolle) => {
+    setBeschaeftigt(p.id)
+    const { error } = await supabase.from('personen').update(flags(r)).eq('id', p.id)
+    setBeschaeftigt(null)
+    if (error) {
+      zeigeMeldung(error.code === 'P0001' ? error.message : 'Das hat nicht geklappt. Bitte nochmal versuchen.')
+    } else {
+      zeigeMeldung(`${p.name} ist jetzt ${ROLLEN.find(([k]) => k === r)?.[1]}.`)
+      if (p.id === ich?.id) await neuLaden() // eigene Rolle geändert → Navigation anpassen
+    }
+    await laden()
+  }
+
+  const ausfuehren = async (p: Person, aktion: 'erneut_senden' | 'zurueckziehen' | 'entfernen') => {
+    setBeschaeftigt(p.id)
+    const r = await aufruf(aktion, { person_id: p.id })
+    setBeschaeftigt(null)
+    setBestaetigen(null)
+    zeigeMeldung(r.ok ? r.meldung : r.fehler)
+    await laden()
+  }
+
+  if (!ich?.istLeitung) {
+    return (
+      <>
+        <Kopf titel="Leute" />
+        <main className="main">
+          <div className="card empty">Diese Seite ist nur für die Leitung.</div>
+        </main>
+      </>
+    )
+  }
+
+  const offen = (leute ?? []).filter((p) => !p.angemeldetAm)
+  const dabei = (leute ?? []).filter((p) => p.angemeldetAm)
+
+  const bestaetigung = (p: Person) =>
+    bestaetigen?.id === p.id && (
+      <div className="bestaetigen">
+        <span className="grow">
+          {bestaetigen.art === 'entfernen'
+            ? `${p.name} wirklich entfernen? Offene Aufgaben werden frei, ${p.name} wird auf allen Geräten abgemeldet.`
+            : `Einladung an ${p.name} wirklich zurückziehen?`}
+        </span>
+        <div className="act2" style={{ marginTop: 8 }}>
+          <button className="btn no sm" disabled={beschaeftigt === p.id} onClick={() => void ausfuehren(p, bestaetigen.art)}>
+            {bestaetigen.art === 'entfernen' ? 'Ja, entfernen' : 'Ja, zurückziehen'}
+          </button>
+          <button className="btn ghost sm" onClick={() => setBestaetigen(null)}>
+            Abbrechen
+          </button>
+        </div>
+      </div>
+    )
+
+  const rollenAuswahl = (p: Person) => (
+    <select
+      value={rolleVon(p)}
+      aria-label={`Rolle von ${p.name}`}
+      disabled={beschaeftigt === p.id}
+      onChange={(e) => {
+        const v = e.target.value
+        if (v === 'entfernen' || v === 'zurueckziehen') setBestaetigen({ id: p.id, art: v })
+        else void rolleAendern(p, v as Rolle)
+      }}
+      style={{ width: 'auto' }}
+    >
+      {ROLLEN.map(([k, l]) => (
+        <option key={k} value={k}>
+          {l}
+        </option>
+      ))}
+      {p.id !== ich.id && <option value={p.angemeldetAm ? 'entfernen' : 'zurueckziehen'}>{p.angemeldetAm ? 'Entfernen …' : 'Einladung zurückziehen …'}</option>}
+    </select>
+  )
+
+  return (
+    <>
+      <Kopf titel="Leute" sub={leute ? `${dabei.length} dabei · ${offen.length} ${offen.length === 1 ? 'Einladung' : 'Einladungen'} offen` : 'Wird geladen …'} />
+      <main className="main">
+        <button className="btn wide" style={{ marginTop: 0 }} onClick={() => setSheet(true)}>
+          + Person einladen
+        </button>
+
+        {ladeFehler && (
+          <div className="card note" role="alert">
+            <b>Konnte nicht geladen werden.</b>
+            <button className="btn ghost wide" onClick={() => void laden()}>
+              Nochmal versuchen
+            </button>
+          </div>
+        )}
+
+        {offen.length > 0 && (
+          <>
+            <h3>Einladung offen · {offen.length}</h3>
+            <div className="card">
+              {offen.map((p) => (
+                <div className="row wrap" key={p.id}>
+                  <Avatar id={p.id} name={p.name} />
+                  <div className="grow">
+                    <span className="t">{p.name}</span>
+                    <div className="meta">
+                      <span>eingeladen {datumKurz(p.eingeladenAm)}</span>
+                      {p.email && <span style={{ overflowWrap: 'anywhere' }}>{p.email}</span>}
+                    </div>
+                  </div>
+                  <div className="zeile-aktionen">
+                    {rollenAuswahl(p)}
+                    <button className="btn sm ghost" disabled={beschaeftigt === p.id} onClick={() => void ausfuehren(p, 'erneut_senden')}>
+                      Erneut senden
+                    </button>
+                  </div>
+                  {bestaetigung(p)}
+                </div>
+              ))}
+            </div>
+            <p className="meta" style={{ display: 'block', margin: '8px 4px' }}>
+              Hier steht, wer sich noch nie angemeldet hat. Kam keine Mail an? Adresse prüfen und „Erneut senden“.
+            </p>
+          </>
+        )}
+
+        <h3>Dabei · {dabei.length}</h3>
+        <div className="card">
+          {leute === null && !ladeFehler && <div className="empty">Wird geladen …</div>}
+          {leute !== null && !dabei.length && <div className="empty">Noch niemand angemeldet.</div>}
+          {dabei.map((p) => (
+            <div className="row wrap" key={p.id}>
+              <Avatar id={p.id} name={p.name} />
+              <div className="grow">
+                <span className="t">
+                  {p.name}
+                  {p.id === ich.id && <span className="meta" style={{ display: 'inline' }}> · du</span>}
+                </span>
+                <div className="meta">
+                  <span>
+                    {p.offeneAufgaben} offene {p.offeneAufgaben === 1 ? 'Aufgabe' : 'Aufgaben'}
+                  </span>
+                  {p.angemeldetAm && <span>zuletzt angemeldet {datumKurz(p.angemeldetAm)}</span>}
+                </div>
+              </div>
+              <div className="zeile-aktionen">{rollenAuswahl(p)}</div>
+              {bestaetigung(p)}
+            </div>
+          ))}
+        </div>
+
+        <details className="card note" style={{ marginTop: 14 }}>
+          <summary>
+            <b>Was dürfen die Rollen?</b>
+          </summary>
+          <p className="meta" style={{ display: 'block' }}>
+            <b>Mitglied:</b> sieht Veranstaltungen für alle und alles, wo es eine Aufgabe hat. Kann Aufgaben übernehmen
+            und Technik anfragen.
+            <br />
+            <b>Technik:</b> zusätzlich Kalender und Lager, nimmt Anfragen an, plant und trägt sich für Einsätze ein.
+            <br />
+            <b>Leitung:</b> sieht alles, lädt Leute ein, vergibt Rollen und darf Lager-Teile löschen. Es muss immer
+            mindestens eine Leitung geben.
+          </p>
+        </details>
+
+        <h3>Gemeinden mit Gastzugang</h3>
+        <div className="card empty">Kommt im nächsten Schritt (Gast-Codes).</div>
+      </main>
+
+      <EinladenSheet
+        offen={sheet}
+        schliessen={() => setSheet(false)}
+        fertig={async (text) => {
+          setSheet(false)
+          zeigeMeldung(text)
+          await laden()
+        }}
+      />
+      {meldung}
+    </>
+  )
+}
+
+function EinladenSheet({ offen, schliessen, fertig }: { offen: boolean; schliessen: () => void; fertig: (meldung: string) => Promise<void> }) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [rolle, setRolle] = useState<Rolle>('mitglied')
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState('')
+
+  useEffect(() => {
+    if (offen) {
+      setName('')
+      setEmail('')
+      setRolle('mitglied')
+      setFehler('')
+    }
+  }, [offen])
+
+  const absenden = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim() || !email.trim()) {
+      setFehler('Bitte Name und E-Mail-Adresse eintragen.')
+      return
+    }
+    setLaeuft(true)
+    const r = await aufruf('einladen', { name: name.trim(), email: email.trim(), ...flags(rolle) })
+    setLaeuft(false)
+    if (!r.ok) {
+      setFehler(r.fehler)
+      return
+    }
+    await fertig(r.meldung)
+  }
+
+  return (
+    <Sheet titel="Person einladen" offen={offen} schliessen={schliessen}>
+      <p className="meta" style={{ display: 'block' }}>
+        Die Person bekommt eine Einladungsmail und meldet sich danach mit ihrer Adresse und einem Code an. Sie hat dann
+        sofort ihre Rolle.
+      </p>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={absenden} noValidate>
+        <label>
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Lena" maxLength={60} autoComplete="off" />
+        </label>
+        <label>
+          E-Mail-Adresse
+          <input
+            type="email"
+            inputMode="email"
+            autoCapitalize="off"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@beispiel.de"
+          />
+        </label>
+        <label>
+          Rolle
+          <select value={rolle} onChange={(e) => setRolle(e.target.value as Rolle)}>
+            {ROLLEN.map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird eingeladen …' : 'Einladen'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+

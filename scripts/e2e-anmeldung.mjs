@@ -1,0 +1,176 @@
+// Ende-zu-Ende-Test: Login per Code und Leute verwalten
+//
+// Läuft im Ablauf „Datenbank“ bei jedem Pull Request gegen ein komplettes lokales Supabase
+// (Datenbank, Anmeldung, Server-Funktionen und Mailpit als Test-Postfach).
+// Aufruf: node scripts/e2e-anmeldung.mjs <Ausgabe von `supabase status -o json`>
+//
+// Alle Adressen enden auf .invalid: Diese Mails landen nur im Test-Postfach.
+
+import { readFileSync } from 'node:fs'
+import { createClient } from '@supabase/supabase-js'
+
+const status = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+const nimm = (...namen) => namen.map((n) => status[n]).find(Boolean)
+const API = nimm('API_URL')
+const OEFFENTLICH = nimm('PUBLISHABLE_KEY', 'ANON_KEY')
+const GEHEIM = nimm('SECRET_KEY', 'SERVICE_ROLE_KEY')
+const MAILPIT = nimm('MAILPIT_URL', 'INBUCKET_URL')
+if (!API || !OEFFENTLICH || !GEHEIM || !MAILPIT) {
+  console.error('Werte fehlen in supabase status. Vorhanden:', Object.keys(status).join(', '))
+  process.exit(1)
+}
+
+const ohneSitzung = { auth: { persistSession: false, autoRefreshToken: false } }
+const admin = createClient(API, GEHEIM, ohneSitzung)
+const neuerClient = () => createClient(API, OEFFENTLICH, ohneSitzung)
+const pause = (ms) => new Promise((r) => setTimeout(r, ms))
+
+let fehler = 0
+function pruefe(ok, text, info = '') {
+  console.log(`${ok ? '✓' : '✗'} ${text}${!ok && info ? `  (${info})` : ''}`)
+  if (!ok) fehler++
+}
+
+// --- Test-Postfach (Mailpit) ------------------------------------------------
+async function mails(an) {
+  const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${an}"`)}`)
+  return (await r.json()).messages ?? []
+}
+async function warteAufMail(an, betreff, anzahlVorher, sekunden = 15) {
+  for (let i = 0; i < sekunden * 2; i++) {
+    const m = (await mails(an)).filter((x) => x.Subject.includes(betreff))
+    if (m.length > anzahlVorher) return m[0]
+    await pause(500)
+  }
+  return null
+}
+const zaehle = async (an, betreff) => (await mails(an)).filter((x) => x.Subject.includes(betreff)).length
+async function mailText(id) {
+  const r = await fetch(`${MAILPIT}/api/v1/message/${id}`)
+  const m = await r.json()
+  return `${m.Subject}\n${m.Text ?? ''}\n${m.HTML ?? ''}`
+}
+
+// --- Anmelden per Code ------------------------------------------------------
+async function anmelden(email) {
+  const c = neuerClient()
+  const vorher = await zaehle(email, 'Code')
+  const { error } = await c.auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
+  const mail = await warteAufMail(email, 'Code', vorher, error ? 3 : 15)
+  if (!mail) return { c, sitzung: null, mail: null, fehler: error?.message ?? 'keine Mail' }
+  const code = mail.Subject.match(/\d{6}/)?.[0]
+  const v = await c.auth.verifyOtp({ email, token: code, type: 'email' })
+  return { c, sitzung: v.data.session, mail, fehler: v.error?.message }
+}
+
+// --- Server-Funktion „leute“ ------------------------------------------------
+async function leute(sitzung, body) {
+  const r = await fetch(`${API}/functions/v1/leute`, {
+    method: 'POST',
+    headers: {
+      apikey: OEFFENTLICH,
+      'Content-Type': 'application/json',
+      ...(sitzung ? { Authorization: `Bearer ${sitzung.access_token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  })
+  return { status: r.status, body: await r.json().catch(() => ({})) }
+}
+
+const LEITUNG = 'leitung@e2e.invalid'
+const LENA = 'lena@e2e.invalid'
+const NOAH = 'noah@e2e.invalid'
+
+// ---------------------------------------------------------------------------
+console.log('— Erste Leitung (wird wie im Dashboard von Hand angelegt)')
+const konto = await admin.auth.admin.createUser({ email: LEITUNG, email_confirm: true })
+if (konto.error) throw konto.error
+const leitungPerson = await admin
+  .from('personen')
+  .insert({ name: 'E2E Leitung', ist_leitung: true, ist_technik: false, auth_user_id: konto.data.user.id })
+  .select('id')
+  .single()
+if (leitungPerson.error) throw leitungPerson.error
+await admin.from('personen_emails').insert({ person_id: leitungPerson.data.id, email: LEITUNG })
+
+console.log('— Anmelden per Code')
+const leitung = await anmelden(LEITUNG)
+pruefe(!!leitung.sitzung, 'Leitung meldet sich mit dem 6-stelligen Code aus der Mail an', leitung.fehler)
+const codeMail = leitung.mail ? await mailText(leitung.mail.ID) : ''
+pruefe(/Dein Code für den JuKi Planer/.test(codeMail) && /Nicht angefordert/.test(codeMail), 'Code-Mail ist die deutsche Vorlage')
+
+const falsch = await neuerClient().auth.verifyOtp({ email: LEITUNG, token: '000000', type: 'email' })
+pruefe(!!falsch.error && !falsch.data.session, 'Ein falscher Code wird abgelehnt')
+
+await neuerClient().auth.signInWithOtp({ email: 'fremd@e2e.invalid', options: { shouldCreateUser: false } })
+await pause(3000)
+pruefe((await mails('fremd@e2e.invalid')).length === 0, 'Unbekannte Adresse bekommt keinen Code')
+const { data: fremdKonto } = await admin.auth.admin.listUsers()
+pruefe(!fremdKonto.users.some((u) => u.email === 'fremd@e2e.invalid'), 'Unbekannte Adresse legt kein Konto an')
+
+console.log('— Einladen')
+const ohne = await leute(null, { aktion: 'einladen', name: 'X', email: 'x@e2e.invalid' })
+pruefe(ohne.status === 401, 'Ohne Anmeldung kann niemand einladen', `Status ${ohne.status}`)
+
+const ein = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Lena', email: LENA, ist_leitung: false, ist_technik: false })
+pruefe(ein.status === 200 && ein.body.person_id, 'Leitung lädt Lena ein', JSON.stringify(ein.body))
+const einladung = await warteAufMail(LENA, 'eingeladen', 0)
+const einladungText = einladung ? await mailText(einladung.ID) : ''
+pruefe(/Hallo Lena!/.test(einladungText) && einladungText.includes(LENA), 'Lena bekommt die deutsche Einladungsmail mit Namen und Adresse')
+
+const doppelt = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Lena 2', email: 'LENA@e2e.invalid' })
+pruefe(doppelt.status === 409, 'Dieselbe Adresse lässt sich nicht zweimal einladen', JSON.stringify(doppelt.body))
+
+let st = await leitung.c.rpc('einladungsstatus')
+pruefe(st.data?.some((x) => x.person_id === ein.body.person_id && !x.zuletzt_angemeldet_am), 'Lena steht als „Einladung offen“ da')
+
+console.log('— Eingeladene Person meldet sich an')
+const lena = await anmelden(LENA)
+pruefe(!!lena.sitzung, 'Lena meldet sich mit Code an', lena.fehler)
+const ichLena = await lena.c.from('personen').select('name, ist_leitung').eq('auth_user_id', lena.sitzung?.user.id ?? '').maybeSingle()
+pruefe(ichLena.data?.name === 'Lena' && ichLena.data.ist_leitung === false, 'Lena hat sofort ihre Rolle (Mitglied)')
+st = await leitung.c.rpc('einladungsstatus')
+pruefe(st.data?.some((x) => x.person_id === ein.body.person_id && x.zuletzt_angemeldet_am), 'Nach der Anmeldung ist Lenas Einladung nicht mehr offen')
+
+const lenaLaedt = await leute(lena.sitzung, { aktion: 'einladen', name: 'Hack', email: 'hack@e2e.invalid' })
+pruefe(lenaLaedt.status === 403, 'Ein Mitglied kann niemanden einladen', `Status ${lenaLaedt.status}`)
+pruefe((await mails('hack@e2e.invalid')).length === 0, 'Dabei geht auch keine Mail raus')
+
+console.log('— Erneut senden und zurückziehen')
+const noah = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Noah', email: NOAH, ist_technik: true })
+pruefe(noah.status === 200, 'Leitung lädt Noah (Technik) ein', JSON.stringify(noah.body))
+await warteAufMail(NOAH, 'eingeladen', 0)
+const nochmal = await leute(leitung.sitzung, { aktion: 'erneut_senden', person_id: noah.body.person_id })
+pruefe(nochmal.status === 200 && !!(await warteAufMail(NOAH, 'eingeladen', 1)), 'Einladung an Noah geht ein zweites Mal raus', JSON.stringify(nochmal.body))
+const lenaZurueck = await leute(leitung.sitzung, { aktion: 'zurueckziehen', person_id: ein.body.person_id })
+pruefe(lenaZurueck.status === 409, 'Bei Lena (schon angemeldet) geht nur „Entfernen“, nicht „Zurückziehen“')
+const zurueck = await leute(leitung.sitzung, { aktion: 'zurueckziehen', person_id: noah.body.person_id })
+pruefe(zurueck.status === 200, 'Leitung zieht Noahs Einladung zurück', JSON.stringify(zurueck.body))
+const noahWeg = await admin.from('personen').select('id').eq('id', noah.body.person_id)
+pruefe(noahWeg.data?.length === 0, 'Noah ist aus der Liste verschwunden')
+const noahLogin = await anmelden(NOAH)
+pruefe(!noahLogin.sitzung, 'Mit zurückgezogener Einladung kommt Noah nicht rein')
+
+console.log('— Entfernen')
+const selbst = await leute(leitung.sitzung, { aktion: 'entfernen', person_id: leitungPerson.data.id })
+pruefe(selbst.status === 409 && /selbst/.test(selbst.body.fehler ?? ''), 'Leitung kann sich nicht selbst entfernen', JSON.stringify(selbst.body))
+const weg = await leute(leitung.sitzung, { aktion: 'entfernen', person_id: ein.body.person_id })
+pruefe(weg.status === 200, 'Leitung entfernt Lena', JSON.stringify(weg.body))
+const lenaSieht = await lena.c.from('personen').select('id')
+pruefe((lenaSieht.data ?? []).length === 0, 'Lena sieht sofort nichts mehr, obwohl sie noch angemeldet ist')
+const lenaNeu = await anmelden(LENA)
+pruefe(!lenaNeu.sitzung, 'Lena kann sich nicht neu anmelden (Konto gesperrt)')
+const lenaVerlaengern = await lena.c.auth.refreshSession()
+pruefe(!lenaVerlaengern.data.session, 'Lenas Anmeldung lässt sich nicht verlängern')
+
+console.log('— Rollen')
+const letzte = await leitung.c.from('personen').update({ ist_leitung: false }).eq('id', leitungPerson.data.id)
+pruefe(/mindestens eine Leitung/.test(letzte.error?.message ?? ''), 'Die letzte Leitung kann ihre Rolle nicht abgeben', letzte.error?.message)
+
+console.log('— Abmelden')
+await leitung.c.auth.signOut({ scope: 'global' })
+const danach = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Y', email: 'y@e2e.invalid' })
+pruefe(danach.status === 401, 'Nach „überall abmelden“ gilt die alte Anmeldung nicht mehr', `Status ${danach.status}`)
+
+console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen.` : '\nAlle Prüfungen bestanden.')
+process.exit(fehler ? 1 : 0)

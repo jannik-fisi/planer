@@ -101,8 +101,11 @@ insert into test.konten values
   ('Ehemalig','e0000000-0000-4000-8000-000000000007'),
   ('Nord',    'e0000000-0000-4000-8000-000000000008'),
   ('Süd',     'e0000000-0000-4000-8000-000000000009'),
-  ('Fremd',   'e0000000-0000-4000-8000-000000000010');
-insert into auth.users (id, email) select uid, lower(name) || '@test.invalid' from test.konten;
+  ('Fremd',   'e0000000-0000-4000-8000-000000000010'),
+  ('Eingeladen', 'e0000000-0000-4000-8000-000000000011');
+-- Alle Probe-Konten waren schon einmal angemeldet, außer „Eingeladen“ (Einladung offen)
+insert into auth.users (id, email, last_sign_in_at)
+  select uid, lower(name) || '@test.invalid', case when name = 'Eingeladen' then null else now() end from test.konten;
 
 insert into public.personen (id, name, ist_leitung, ist_technik, auth_user_id, entfernt_am) values
   ('e1000000-0000-4000-8000-000000000001', 'T Leitung', true,  false, 'e0000000-0000-4000-8000-000000000001', null),
@@ -111,7 +114,8 @@ insert into public.personen (id, name, ist_leitung, ist_technik, auth_user_id, e
   ('e1000000-0000-4000-8000-000000000004', 'T Mia',     false, false, 'e0000000-0000-4000-8000-000000000004', null),
   ('e1000000-0000-4000-8000-000000000005', 'T Emma',    false, false, 'e0000000-0000-4000-8000-000000000005', null),
   ('e1000000-0000-4000-8000-000000000006', 'T Noah',    false, false, 'e0000000-0000-4000-8000-000000000006', null),
-  ('e1000000-0000-4000-8000-000000000007', 'T Ehemalig',false, false, 'e0000000-0000-4000-8000-000000000007', now());
+  ('e1000000-0000-4000-8000-000000000007', 'T Ehemalig',false, false, 'e0000000-0000-4000-8000-000000000007', now()),
+  ('e1000000-0000-4000-8000-000000000008', 'T Eingeladen', false, false, 'e0000000-0000-4000-8000-000000000011', null);
 insert into public.personen_emails (person_id, email)
   select id, lower(replace(name, 'T ', '')) || '@test.invalid' from public.personen where id::text like 'e1000000%';
 
@@ -162,6 +166,7 @@ select test.verboten('select * from public.personen', 'Ohne Anmeldung sieht man 
 select test.verboten('select * from public.teile', 'Ohne Anmeldung sieht man keinen Technik-Bestand');
 select test.verboten($$insert into public.veranstaltungen (titel, datum) values ('Hack', current_date)$$,
                      'Ohne Anmeldung kann man nichts anlegen');
+select test.verboten('select * from public.einladungsstatus()', 'Ohne Anmeldung gibt es keinen Einladungsstatus');
 reset role;
 
 -- Ein Konto, das zu keiner Person/Gemeinde gehört (z. B. irgendwie angelegt), sieht nichts
@@ -230,6 +235,8 @@ select test.verboten($$insert into public.veranstaltungen (titel, datum, erstell
     values ('T: Gefälscht', current_date + 40, 'e1000000-0000-4000-8000-000000000005')$$,
   'Mitglied kann keine Veranstaltung im Namen von jemand anderem anlegen');
 select test.verboten($$insert into public.teile (name) values ('Hack')$$, 'Mitglied legt keine Lager-Teile an');
+select test.pruefe(test.anzahl('select * from public.einladungsstatus()') = 0,
+  'Mitglied sieht nicht, wer sich wann angemeldet hat');
 reset role;
 
 -- ---------------------------------------------------------------------------
@@ -379,6 +386,13 @@ select test.erlaubt($$insert into public.personen (name) values ('T: Neue Person
 select test.erlaubt($$delete from public.personen where name = 'T: Neue Person'$$, 'Leitung zieht eine offene Einladung zurück');
 select test.verboten($$delete from public.personen where name = 'T Mia'$$,
   'Wer schon angemeldet war, wird nicht gelöscht, sondern entfernt (Namen bleiben erhalten)');
+select test.pruefe(test.anzahl($$select * from public.einladungsstatus()
+    where person_id = 'e1000000-0000-4000-8000-000000000008' and zuletzt_angemeldet_am is null$$) = 1
+               and test.anzahl($$select * from public.einladungsstatus()
+    where person_id = 'e1000000-0000-4000-8000-000000000004' and zuletzt_angemeldet_am is not null$$) = 1,
+  'Leitung sieht, wessen Einladung noch offen ist und wer schon angemeldet war');
+select test.erlaubt($$delete from public.personen where name = 'T Eingeladen'$$,
+  'Leitung zieht eine Einladung zurück, die noch nie benutzt wurde');
 reset role;
 
 -- Folgen des Entfernens und Sperrens

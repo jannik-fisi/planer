@@ -22,6 +22,9 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_rechte_regeln.sql` | Wer darf was sehen und ändern + Schutz-Regeln (Etappe 2b) |
 | `tests/rechte.sql` | Automatische Tests der Rechte-Regeln (laufen bei jedem Pull Request) |
 | `seed.sql` | Erfundene Testdaten wie im Prototyp – **nur für juki-test** |
+| `migrations/…_login_leute.sql` | Einladungsstatus für die Leute-Seite (Etappe 3a) |
+| `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
+| `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
 ## Wer darf was? (Kurzfassung der Rechte-Regeln)
 | | Mitglied | Technik | Leitung | Gast (Gemeinde) |
@@ -48,6 +51,37 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 - „Helfende gesucht“: nicht mehr Eintragungen als gebraucht.
 - Gesperrte Gemeinden sehen nichts mehr; ausgeladene Gemeinden verlieren ihre offenen Aufgaben.
 - Wer etwas anlegt oder kommentiert, steht automatisch als Urheber:in drin und kann das nicht fälschen.
+
+## Login & Leute (Etappe 3a)
+- Anmeldung nur per **6-stelligem Code** aus der Mail (Vorlage `templates/code.html`), kein Passwort.
+- Eingeladen wird in der App unter **Leute** (nur Leitung). Die Server-Funktion `functions/leute` legt dabei das
+  Anmelde-Konto an und schickt die Einladungsmail (`templates/einladung.html`). Entfernen sperrt das Konto.
+- Mail-Vorlagen und Anmelde-Einstellungen trägt der Ablauf nach dem Merge selbst ein (`scripts/auth-einstellungen.mjs`).
+  Das Mail-Passwort (SMTP) trägt nur der Owner im Dashboard ein: Authentication → Emails → SMTP Settings.
+
+### Die allererste Leitung (einmalig pro Projekt, im Supabase-Dashboard)
+1. **Authentication → Users → Add user → Create new user**: eigene E-Mail-Adresse, ein beliebiges langes Passwort
+   (wird nie gebraucht), Haken bei **Auto Confirm User**.
+2. **SQL Editor** → folgendes einfügen, die eigene Adresse eintragen und „Run“:
+   ```sql
+   -- im Test-Projekt: die Testperson „Alex“ (Leitung & Technik) übernehmen
+   update public.personen
+      set auth_user_id = (select id from auth.users where email = 'DEINE@ADRESSE.DE')
+    where name = 'Alex';
+   update public.personen_emails set email = 'DEINE@ADRESSE.DE'
+    where person_id = (select id from public.personen where name = 'Alex');
+   ```
+   Im Live-Projekt (ohne Testdaten) stattdessen eine neue Person anlegen:
+   ```sql
+   with p as (
+     insert into public.personen (name, ist_leitung, ist_technik, auth_user_id)
+     select 'DEIN NAME', true, true, id from auth.users where email = 'DEINE@ADRESSE.DE'
+     returning id)
+   insert into public.personen_emails (person_id, email) select id, 'DEINE@ADRESSE.DE' from p;
+   ```
+3. In der App mit dieser Adresse anmelden. Alle weiteren Leute lädt die Leitung danach in der App ein.
+
+Die eigene Adresse steht dabei nur in der Datenbank, nie im Repository.
 
 ## Testdaten
 `seed.sql` wird nach dem Merge zusammen mit den Änderungen in **juki-test** eingespielt (`--include-seed`).

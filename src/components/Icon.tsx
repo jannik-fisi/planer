@@ -28,6 +28,7 @@ const pfade = {
     </>
   ),
   back: <path d="M15 5l-7 7 7 7" />,
+  chev: <path d="M9 5l7 7-7 7" />,
 } as const
 
 export type IconName = keyof typeof pfade

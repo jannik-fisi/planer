@@ -1,6 +1,9 @@
 # Spielt neue Datenbank-Änderungen (supabase/migrations) nach dem Merge auf main
 # automatisch in das Supabase-Projekt juki-test ein, zusammen mit den erfundenen Testdaten (supabase/seed.sql).
-# Bei jedem Pull Request laufen vorher die automatischen Tests der Rechte-Regeln (supabase/tests/).
+# Bei jedem Pull Request laufen vorher die automatischen Tests der Rechte-Regeln (supabase/tests/)
+# und ein Ende-zu-Ende-Test von Login und Leute-Verwaltung (scripts/e2e-anmeldung.mjs).
+# Nach dem Merge werden außerdem die Server-Funktionen (supabase/functions) veröffentlicht und
+# Anmelde-Einstellungen + deutsche Mail-Vorlagen eingetragen (scripts/auth-einstellungen.mjs).
 #
 # Einmalig nötig (Settings → Secrets and variables → Actions):
 #   SUPABASE_ACCESS_TOKEN      – Zugangsschlüssel aus Supabase, nur für juki-test
@@ -13,10 +16,14 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/seed.sql'
+      - 'supabase/functions/**'
+      - 'supabase/templates/**'
+      - 'scripts/auth-einstellungen.mjs'
       - '.github/workflows/datenbank.yml'
   pull_request:
     paths:
       - 'supabase/**'
+      - 'scripts/**'
       - '.github/workflows/datenbank.yml'
   workflow_dispatch: # Start per Knopfdruck unter „Actions“
 
@@ -58,6 +65,42 @@ jobs:
       - name: Kontrolle
         run: psql "$DB" -v ON_ERROR_STOP=1 -c "select public.datenbank_stand();"
 
+  # Bei jedem Pull Request: komplettes Supabase (mit Test-Postfach) starten und Login per Code,
+  # Einladen, Zurückziehen und Entfernen wirklich durchspielen.
+  ende_zu_ende:
+    name: Ende-zu-Ende-Test (Login & Leute)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Supabase starten (Datenbank, Anmeldung, Test-Postfach)
+        run: supabase start -x studio,imgproxy,storage-api,realtime,postgres-meta,logflare,vector,supavisor
+      - name: Server-Funktionen starten
+        run: |
+          supabase functions serve > /tmp/funktionen.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:54321/functions/v1/leute || true)
+            [ "$code" = "200" ] && echo "Funktion bereit" && exit 0
+            sleep 2
+          done
+          echo "::error::Server-Funktion startet nicht"; cat /tmp/funktionen.log; exit 1
+      - name: Login und Leute testen
+        run: |
+          supabase status -o json > /tmp/status.json
+          node scripts/e2e-anmeldung.mjs /tmp/status.json
+      - name: Protokoll der Server-Funktion
+        if: failure()
+        run: cat /tmp/funktionen.log
+
   einspielen:
     name: In juki-test einspielen
     if: github.event_name != 'pull_request'
@@ -90,3 +133,14 @@ jobs:
 
       - name: Einspielen
         run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --include-seed --yes
+
+      - name: Server-Funktionen veröffentlichen
+        run: supabase functions deploy --use-api
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Anmelde-Einstellungen und Mail-Vorlagen eintragen
+        env:
+          APP_URL: https://jannik-fisi.github.io/planer/
+        run: node scripts/auth-einstellungen.mjs
