@@ -178,8 +178,13 @@ reset role;
 
 -- Server-Funktionen (z. B. „leute“) legen Einträge mit dem geheimen Schlüssel an
 select test.als('server');
+select test.pruefe(test.anzahl('select * from public.personen') >= 7,
+  'Server-Funktion kann Personen lesen (Rolle prüfen, Einladungen)');
 select test.erlaubt($$insert into public.personen (name) values ('T: Vom Server')$$,
   'Server-Funktion kann Personen anlegen (für Einladungen)');
+select test.pruefe(test.anzahl('select * from public.personen_emails') >= 7
+               and test.anzahl('select * from public.einladungsstatus()') = 0,
+  'Server-Funktion liest E-Mail-Adressen; Einladungsstatus nur für angemeldete Leitung');
 select test.erlaubt($$insert into public.veranstaltungen (titel, datum) values ('T: Vom Server', current_date + 50)$$,
   'Server-Funktion kann Veranstaltungen anlegen (für spätere Automationen)');
 reset role;
