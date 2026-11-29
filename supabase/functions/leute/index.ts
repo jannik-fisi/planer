@@ -14,15 +14,24 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
 const URL = Deno.env.get('SUPABASE_URL')!
 
-function schluessel(neu: string, alt: string): string {
+// Neue Projekte: JSON mit benannten Schlüsseln, z. B. {"default":"sb_secret_…"}.
+// Ältere Projekte: nur der alte Schlüssel (JWT). Wir nehmen „default“, sonst den ersten, sonst den alten.
+function schluessel(neu: string, alt: string): { wert: string; quelle: string } {
   try {
-    const k = JSON.parse(Deno.env.get(neu) ?? '{}').default
-    if (k) return k
-  } catch { /* ältere Projekte haben nur den alten Schlüssel */ }
-  return Deno.env.get(alt) ?? ''
+    const alle = JSON.parse(Deno.env.get(neu) ?? '{}') as Record<string, string>
+    const name = alle.default ? 'default' : Object.keys(alle)[0]
+    if (name && alle[name]) return { wert: alle[name], quelle: `${neu}.${name}` }
+  } catch { /* kein gültiges JSON → alter Schlüssel */ }
+  return { wert: Deno.env.get(alt) ?? '', quelle: alt }
 }
-const GEHEIM = schluessel('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY')
-const OEFFENTLICH = schluessel('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY')
+const geheim = schluessel('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY')
+const oeffentlich = schluessel('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY')
+const GEHEIM = geheim.wert
+const OEFFENTLICH = oeffentlich.wert
+
+// Nur Art und Herkunft protokollieren, nie den Schlüssel selbst
+const art = (k: string) => (!k ? 'leer' : k.startsWith('sb_secret_') ? 'sb_secret' : k.startsWith('sb_publishable_') ? 'sb_publishable' : k.startsWith('eyJ') ? 'JWT' : 'unbekannt')
+console.log(`leute: geheimer Schlüssel aus ${geheim.quelle} (${art(GEHEIM)}), öffentlicher aus ${oeffentlich.quelle} (${art(OEFFENTLICH)})`)
 
 // Nur von hier aus darf die Funktion aufgerufen werden (App-Adressen)
 const ERLAUBT = [
@@ -230,17 +239,29 @@ Deno.serve(async (req) => {
     const { data: wer, error: werFehler } = await admin.auth.getUser(jwt)
     if (werFehler || !wer.user) throw new Hinweis(401, 'Bitte melde dich neu an.')
 
-    const { data: ich } = await admin
-      .from('personen')
-      .select('id, ist_leitung, entfernt_am')
-      .eq('auth_user_id', wer.user.id)
-      .maybeSingle()
-    if (!ich || ich.entfernt_am || !ich.ist_leitung) throw new Hinweis(403, 'Das darf nur die Leitung.')
-
     const nutzer = createClient(URL, OEFFENTLICH, {
       global: { headers: { Authorization: `Bearer ${jwt}` } },
       auth: { persistSession: false, autoRefreshToken: false },
     })
+
+    // Wer bin ich? Über die eigene Anmeldung lesen (Rechte-Regeln), unabhängig vom geheimen Schlüssel
+    const { data: ich, error: ichFehler } = await nutzer
+      .from('personen')
+      .select('id, ist_leitung, entfernt_am')
+      .eq('auth_user_id', wer.user.id)
+      .maybeSingle()
+    if (ichFehler) {
+      console.error('leute: eigene Person nicht lesbar', ichFehler)
+      throw new Hinweis(500, 'Deine Rolle konnte nicht geprüft werden. Bitte später nochmal versuchen.')
+    }
+    if (!ich || ich.entfernt_am || !ich.ist_leitung) throw new Hinweis(403, 'Das darf nur die Leitung.')
+
+    // Kommt die Funktion mit dem geheimen Schlüssel an die Datenbank? (nötig zum Anlegen von Konten)
+    const probe = await admin.from('personen').select('id', { count: 'exact', head: true })
+    if (probe.error) {
+      console.error(`leute: geheimer Schlüssel (${geheim.quelle}, ${art(GEHEIM)}) wird von der Datenbank abgelehnt`, probe.error)
+      throw new Hinweis(500, 'Die Server-Funktion kommt nicht an die Datenbank (geheimer Schlüssel). Bitte Claude Bescheid geben.')
+    }
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
     const aktion = aktionen[String(body.aktion)]
