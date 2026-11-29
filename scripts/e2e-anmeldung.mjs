@@ -89,6 +89,25 @@ const LENA = 'lena@e2e.invalid'
 const NOAH = 'noah@e2e.invalid'
 
 // ---------------------------------------------------------------------------
+// Vorbereitung: Beim Start lädt die Anmeldung die deutschen Vorlagen nach ein paar Sekunden nach.
+// Warten, bis eine Probe-Mail die deutsche Vorlage hat (betrifft nur diesen Testaufbau).
+{
+  const probe = 'aufwaermen@e2e.invalid'
+  await admin.auth.admin.createUser({ email: probe, email_confirm: true })
+  let bereit = false
+  for (let i = 0; i < 20 && !bereit; i++) {
+    await neuerClient().auth.signInWithOtp({ email: probe, options: { shouldCreateUser: false } })
+    await pause(2500)
+    bereit = (await mails(probe)).some((m) => m.Subject.includes('Code'))
+  }
+  if (!bereit) {
+    await postfachZeigen()
+    console.error('Die deutschen Mail-Vorlagen wurden nicht geladen. Abbruch.')
+    process.exit(1)
+  }
+  console.log('(Deutsche Mail-Vorlagen sind aktiv)')
+}
+
 console.log('— Erste Leitung (wird wie im Dashboard von Hand angelegt)')
 const konto = await admin.auth.admin.createUser({ email: LEITUNG, email_confirm: true })
 if (konto.error) throw konto.error
