@@ -139,7 +139,7 @@ jobs:
         run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --include-seed --yes
 
       - name: Server-Funktionen veröffentlichen
-        run: supabase functions deploy --use-api
+        run: supabase functions deploy --use-api --yes
 
       - uses: actions/setup-node@v4
         with:
