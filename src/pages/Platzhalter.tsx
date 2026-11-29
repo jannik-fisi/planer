@@ -24,17 +24,6 @@ export function Technik() {
   )
 }
 
-export function Leute() {
-  return (
-    <>
-      <Kopf titel="Leute" sub="Nur für die Leitung" />
-      <main className="main">
-        <KommtNoch etappe={3} was="Leute per E-Mail einladen, Rollen vergeben, entfernen. Gemeinden mit Gast-Code verwalten." />
-      </main>
-    </>
-  )
-}
-
 export function NichtGefunden() {
   return (
     <>
