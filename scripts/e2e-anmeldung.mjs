@@ -195,6 +195,8 @@ const lenaVerlaengern = await lena.c.auth.refreshSession()
 pruefe(!lenaVerlaengern.data.session, 'Lenas Anmeldung lässt sich nicht verlängern')
 
 console.log('— Rollen')
+// Testdaten (seed.sql) enthalten weitere Leitungen; für diese Prüfung ist E2E Leitung die einzige
+await admin.from('personen').update({ ist_leitung: false }).neq('id', leitungPerson.data.id)
 const letzte = await leitung.c.from('personen').update({ ist_leitung: false }).eq('id', leitungPerson.data.id)
 pruefe(/mindestens eine Leitung/.test(letzte.error?.message ?? ''), 'Die letzte Leitung kann ihre Rolle nicht abgeben', letzte.error?.message)
 
