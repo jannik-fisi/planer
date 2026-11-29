@@ -14,7 +14,10 @@ if (!token || !projekt || !appUrl) {
 
 const api = `https://api.supabase.com/v1/projects/${projekt}/config/auth`
 const kopf = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-const vorlage = (name) => readFile(new URL(`../supabase/templates/${name}`, import.meta.url), 'utf8')
+// Die App-Adresse wird fest eingesetzt, statt sich auf den Platzhalter {{ .SiteURL }} zu verlassen
+// (der blieb im Cloud-Projekt in Einladungsmails leer)
+const vorlage = async (name) =>
+  (await readFile(new URL(`../supabase/templates/${name}`, import.meta.url), 'utf8')).replaceAll('{{ .SiteURL }}', appUrl)
 
 const jetzt = await fetch(api, { headers: kopf })
 if (!jetzt.ok) {

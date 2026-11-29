@@ -148,6 +148,7 @@ pruefe(ein.status === 200 && ein.body.person_id, 'Leitung lädt Lena ein', JSON.
 const einladung = await warteAufMail(LENA, 'eingeladen', 0)
 const einladungText = einladung ? await mailText(einladung.ID) : ''
 pruefe(/Hallo Lena!/.test(einladungText) && einladungText.includes(LENA), 'Lena bekommt die deutsche Einladungsmail mit Namen und Adresse')
+pruefe(/href="https?:\/\/[^"]+\/planer\/"/.test(einladungText), 'Hinter dem Knopf „JuKi Planer öffnen“ steht die App-Adresse', einladungText.match(/href="[^"]*"/)?.[0])
 
 const doppelt = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Lena 2', email: 'LENA@e2e.invalid' })
 pruefe(doppelt.status === 409, 'Dieselbe Adresse lässt sich nicht zweimal einladen', JSON.stringify(doppelt.body))
