@@ -36,3 +36,9 @@ comment on function public.einladungsstatus() is
   'Leute-Seite: leer = Einladung offen (noch nie angemeldet). Nur für die Leitung.';
 revoke all on function public.einladungsstatus() from public, anon;
 grant execute on function public.einladungsstatus() to authenticated;
+
+-- Server-Funktionen (Rolle service_role) legen auch Einträge an. Dabei laufen die automatischen
+-- Werte wie „erstellt_von = privat.ich()“ – die brauchen Zugriff auf die Prüf-Funktionen.
+-- (Ohne Anmeldung liefern sie einfach „leer“.)
+grant usage on schema privat to service_role;
+grant execute on all functions in schema privat to service_role;

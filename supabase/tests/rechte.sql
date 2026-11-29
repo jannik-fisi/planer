@@ -30,7 +30,10 @@ grant usage on sequence test.fehler_nr_seq to anon, authenticated;
 -- Als wer läuft die nächste Prüfung? Bildet eine echte Anmeldung nach (wie Supabase es macht).
 create function test.als(wer text) returns void language plpgsql as $$
 begin
-  if wer = 'niemand' then
+  if wer = 'server' then
+    perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    perform set_config('role', 'service_role', true);
+  elsif wer = 'niemand' then
     perform set_config('request.jwt.claims', '{"role":"anon"}', true);
     perform set_config('role', 'anon', true);
   else
@@ -86,7 +89,11 @@ begin
   return n;
 end $$;
 
-grant execute on all functions in schema test to anon, authenticated;
+grant usage on schema test to service_role;
+grant select on test.konten to service_role;
+grant insert on test.fehler to service_role;
+grant usage on sequence test.fehler_nr_seq to service_role;
+grant execute on all functions in schema test to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Erfundene Probe-Daten (nur für diesen Testlauf)
@@ -168,6 +175,16 @@ select test.verboten($$insert into public.veranstaltungen (titel, datum) values 
                      'Ohne Anmeldung kann man nichts anlegen');
 select test.verboten('select * from public.einladungsstatus()', 'Ohne Anmeldung gibt es keinen Einladungsstatus');
 reset role;
+
+-- Server-Funktionen (z. B. „leute“) legen Einträge mit dem geheimen Schlüssel an
+select test.als('server');
+select test.erlaubt($$insert into public.personen (name) values ('T: Vom Server')$$,
+  'Server-Funktion kann Personen anlegen (für Einladungen)');
+select test.erlaubt($$insert into public.veranstaltungen (titel, datum) values ('T: Vom Server', current_date + 50)$$,
+  'Server-Funktion kann Veranstaltungen anlegen (für spätere Automationen)');
+reset role;
+delete from public.veranstaltungen where titel = 'T: Vom Server';
+delete from public.personen where name = 'T: Vom Server';
 
 -- Ein Konto, das zu keiner Person/Gemeinde gehört (z. B. irgendwie angelegt), sieht nichts
 select test.als('Fremd');
