@@ -97,9 +97,11 @@ jobs:
         run: |
           supabase status -o json > /tmp/status.json
           node scripts/e2e-anmeldung.mjs /tmp/status.json
-      - name: Protokoll der Server-Funktion
+      - name: Protokolle bei Fehlern
         if: failure()
-        run: cat /tmp/funktionen.log
+        run: |
+          echo "=== Server-Funktion"; cat /tmp/funktionen.log || true
+          echo "=== Anmeldung (letzte 60 Zeilen)"; docker logs supabase_auth_juki-planer 2>&1 | tail -60 || true
 
   einspielen:
     name: In juki-test einspielen

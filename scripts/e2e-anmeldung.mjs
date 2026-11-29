@@ -32,9 +32,16 @@ function pruefe(ok, text, info = '') {
 }
 
 // --- Test-Postfach (Mailpit) ------------------------------------------------
-async function mails(an) {
-  const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${an}"`)}`)
+// Alle Mails holen und selbst filtern (neueste zuerst)
+async function alleMails() {
+  const r = await fetch(`${MAILPIT}/api/v1/messages?limit=200`)
   return (await r.json()).messages ?? []
+}
+async function mails(an) {
+  return (await alleMails()).filter((m) => (m.To ?? []).some((t) => t.Address?.toLowerCase() === an.toLowerCase()))
+}
+async function postfachZeigen() {
+  for (const m of await alleMails()) console.log(`    Postfach: an ${(m.To ?? []).map((t) => t.Address).join(', ')} · „${m.Subject}“`)
 }
 async function warteAufMail(an, betreff, anzahlVorher, sekunden = 15) {
   for (let i = 0; i < sekunden * 2; i++) {
@@ -57,7 +64,7 @@ async function anmelden(email) {
   const vorher = await zaehle(email, 'Code')
   const { error } = await c.auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
   const mail = await warteAufMail(email, 'Code', vorher, error ? 3 : 15)
-  if (!mail) return { c, sitzung: null, mail: null, fehler: error?.message ?? 'keine Mail' }
+  if (!mail) return { c, sitzung: null, mail: null, fehler: error?.message ?? 'keine Mail angekommen' }
   const code = mail.Subject.match(/\d{6}/)?.[0]
   const v = await c.auth.verifyOtp({ email, token: code, type: 'email' })
   return { c, sitzung: v.data.session, mail, fehler: v.error?.message }
@@ -96,6 +103,11 @@ await admin.from('personen_emails').insert({ person_id: leitungPerson.data.id, e
 console.log('— Anmelden per Code')
 const leitung = await anmelden(LEITUNG)
 pruefe(!!leitung.sitzung, 'Leitung meldet sich mit dem 6-stelligen Code aus der Mail an', leitung.fehler)
+if (!leitung.sitzung) {
+  await postfachZeigen()
+  console.error('Ohne Anmeldung der Leitung sind die weiteren Prüfungen sinnlos. Abbruch.')
+  process.exit(1)
+}
 const codeMail = leitung.mail ? await mailText(leitung.mail.ID) : ''
 pruefe(/Dein Code für den JuKi Planer/.test(codeMail) && /Nicht angefordert/.test(codeMail), 'Code-Mail ist die deutsche Vorlage')
 
