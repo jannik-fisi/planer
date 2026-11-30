@@ -22,6 +22,19 @@ export type Veranstaltung = {
   anfrageVon: string | null
   anfrageNotiz: string | null
   helfendeGesucht: number | null
+  nachbesprechung: string | null
+}
+
+/** Datei als Link, an einer Veranstaltung oder am Konzept (dann in allen Aufführungen sichtbar) */
+export type Datei = {
+  id: string
+  veranstaltungId: string | null
+  konzeptId: string | null
+  titel: string
+  link: string | null
+  personId: string | null
+  gemeindeId: string | null
+  erstelltAm: string
 }
 
 export type Aufgabe = {
@@ -50,13 +63,15 @@ export type Daten = {
   eingeladene: { veranstaltungId: string; personId: string }[]
   zeitplan: ZeitplanPunkt[]
   kommentarAnzahl: Map<string, number>
+  konzepte: Map<string, string>
+  dateien: Datei[]
 }
 
 async function ladeAlles(): Promise<Daten> {
-  const [v, a, p, g, t, o, h, e, z, k] = await Promise.all([
+  const [v, a, p, g, t, o, h, e, z, k, kz, df] = await Promise.all([
     supabase
       .from('veranstaltungen')
-      .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht')
+      .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht, nachbesprechung')
       .order('datum'),
     supabase.from('aufgaben').select('id, veranstaltung_id, titel, beschreibung, person_id, gemeinde_id, faellig_am, erledigt_am').order('faellig_am'),
     supabase.from('personen').select('id, name, entfernt_am, ist_technik').order('name'),
@@ -67,8 +82,10 @@ async function ladeAlles(): Promise<Daten> {
     supabase.from('veranstaltung_eingeladene').select('veranstaltung_id, person_id'),
     supabase.from('zeitplan_punkte').select('id, veranstaltung_id, uhrzeit, was').order('uhrzeit'),
     supabase.from('kommentare').select('aufgabe_id'),
+    supabase.from('konzepte').select('id, name'),
+    supabase.from('dateien').select('id, veranstaltung_id, konzept_id, titel, link, person_id, gemeinde_id, erstellt_am').order('erstellt_am'),
   ])
-  const fehler = [v, a, p, g, t, o, h, e, z, k].find((x) => x.error)
+  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df].find((x) => x.error)
   if (fehler?.error) throw fehler.error
 
   const paare = (rows: { veranstaltung_id: string; person_id: string }[] | null) =>
@@ -91,6 +108,7 @@ async function ladeAlles(): Promise<Daten> {
       anfrageVon: r.anfrage_von,
       anfrageNotiz: r.anfrage_notiz,
       helfendeGesucht: r.helfende_gesucht,
+      nachbesprechung: r.nachbesprechung,
     })),
     aufgaben: (a.data ?? []).map((r) => ({
       id: r.id,
@@ -110,6 +128,17 @@ async function ladeAlles(): Promise<Daten> {
     eingeladene: paare(e.data),
     zeitplan: (z.data ?? []).map((r) => ({ id: r.id, veranstaltungId: r.veranstaltung_id, uhrzeit: String(r.uhrzeit).slice(0, 5), was: r.was })),
     kommentarAnzahl,
+    konzepte: new Map((kz.data ?? []).map((r) => [r.id, r.name])),
+    dateien: (df.data ?? []).map((r) => ({
+      id: r.id,
+      veranstaltungId: r.veranstaltung_id,
+      konzeptId: r.konzept_id,
+      titel: r.titel,
+      link: r.link,
+      personId: r.person_id,
+      gemeindeId: r.gemeinde_id,
+      erstelltAm: r.erstellt_am,
+    })),
   }
 }
 
@@ -184,6 +213,11 @@ export const tageBis = (iso: string) => Math.round((tag(iso).getTime() - tag(heu
 
 /** „Sa., 20. Dez.“ */
 export const datumKurz = (iso: string) => tag(iso).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })
+/** „So., 20. Dez.“, aus anderen Jahren „So., 30. Nov. 2025“ */
+export const datumKurzJahr = (iso: string) =>
+  iso.slice(0, 4) === heute().slice(0, 4)
+    ? datumKurz(iso)
+    : tag(iso).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 /** „Samstag, 20. Dezember“ */
 export const datumLang = (iso: string) => tag(iso).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
 /** „20. Dez. 2026“ */

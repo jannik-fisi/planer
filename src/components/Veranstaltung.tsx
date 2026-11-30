@@ -31,6 +31,7 @@ export function VeranstaltungKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
   const t = tagUndMonat(v.datum)
   const technik = d.technik.get(v.id)
   const helfend = d.helfende.filter((h) => h.veranstaltungId === v.id).length
+  const nr = v.konzeptId ? d.veranstaltungen.filter((x) => x.konzeptId === v.konzeptId && x.datum <= v.datum).length : 0
   return (
     <Link className="card ev" to={`/veranstaltungen/${v.id}`}>
       <span className="datum-box">
@@ -43,6 +44,7 @@ export function VeranstaltungKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
           {v.art === 'anfrage' && <span className="chip">Anfrage</span>}
           <span>{v.ort}</span>
           {v.leitungId && <span>Leitung: {personName(d, v.leitungId)}</span>}
+          {nr > 0 && <span className="chip">{nr}. Aufführung</span>}
           {v.sichtbarkeit !== 'alle' && <span className="chip acc">{SICHTBARKEIT[v.sichtbarkeit]}</span>}
           {technik && <span className={`chip ${TECHNIK_STATUS[technik.status][0]}`}>{TECHNIK_STATUS[technik.status][1]}</span>}
           {v.helfendeGesucht && (

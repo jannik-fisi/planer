@@ -3,6 +3,9 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Kopf, KommtNoch } from '../components/Layout'
 import { Avatar, Sheet, useMeldung } from '../components/Bausteine'
 import { AufgabeSheet, AufgabeZeile, personName, type Ergebnis } from '../components/Veranstaltung'
+import { KonzeptSheet, KonzeptZeile, Nachbesprechung, NochmalSheet } from '../components/Archiv'
+import { DateienReiter, LinkSheet } from '../components/Dateien'
+import { Sitzung } from '../components/Sitzung'
 import { useAnmeldung } from '../lib/anmeldung'
 import { supabase } from '../lib/supabase'
 import {
@@ -10,7 +13,7 @@ import {
   TECHNIK_STATUS,
   abstandText,
   darfVerwalten,
-  datumKurz,
+  datumKurzJahr,
   fehlerText,
   heute,
   plusTage,
@@ -30,9 +33,23 @@ export function VeranstaltungDetail() {
   const { daten, fehler, laden } = useDaten()
   const [reiter, setReiter] = useState<Reiter>('aufgaben')
   const [aufgabeId, setAufgabeId] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<null | 'zeitplan' | 'bearbeiten' | 'neu' | 'eingeladene'>(null)
+  const [sheet, setSheet] = useState<null | 'zeitplan' | 'bearbeiten' | 'neu' | 'eingeladene' | 'konzept' | 'nochmal' | 'link'>(null)
+  const [sitzung, setSitzung] = useState(false)
   const [meldung, zeigeMeldung] = useMeldung()
   const ort = useLocation()
+
+  // Beim Wechsel zu einer anderen Veranstaltung (z. B. aus dem Konzept oder nach „Nochmal aufführen“)
+  // oben anfangen und neu laden – die neue Veranstaltung ist sonst noch nicht in den Daten
+  const [geladenFuer, setGeladenFuer] = useState(id)
+  useEffect(() => {
+    setReiter('aufgaben')
+    setSitzung(false)
+    window.scrollTo(0, 0)
+    if (id !== geladenFuer) {
+      setGeladenFuer(id)
+      void laden()
+    }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Meldung vom Anlegen („Angelegt mit 8 Aufgaben …“) hier anzeigen
   useEffect(() => {
@@ -72,6 +89,7 @@ export function VeranstaltungDetail() {
   const zeitplanRecht = verwalten || (ich.istTechnik && !!technik)
   const vorbei = tageBis(v.datum) < 0
   const offeneAufgaben = daten.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.erledigtAm).length
+  const dateienAnzahl = daten.dateien.filter((x) => x.veranstaltungId === v.id || (v.konzeptId && x.konzeptId === v.konzeptId)).length
 
   const ausfuehren = (p: Promise<Ergebnis>) => {
     void p.then(async (r) => {
@@ -84,7 +102,7 @@ export function VeranstaltungDetail() {
     await laden()
   }
 
-  const sub = [datumKurz(v.datum), abstandText(v.datum), v.leitungId ? `Leitung: ${personName(daten, v.leitungId)}` : 'ohne Leitung', vorbei ? 'Archiv' : '', v.sichtbarkeit !== 'alle' ? SICHTBARKEIT[v.sichtbarkeit] : '']
+  const sub = [datumKurzJahr(v.datum), abstandText(v.datum), v.leitungId ? `Leitung: ${personName(daten, v.leitungId)}` : 'ohne Leitung', vorbei ? 'Archiv' : '', v.sichtbarkeit !== 'alle' ? SICHTBARKEIT[v.sichtbarkeit] : '']
     .filter(Boolean)
     .join(' · ')
 
@@ -103,7 +121,16 @@ export function VeranstaltungDetail() {
         }
       />
       <main className="main">
-        <OrtUndZeitplan v={v} d={daten} darf={zeitplanRecht && !vorbei} bearbeiten={() => setSheet('zeitplan')} />
+        <OrtUndZeitplan v={v} d={daten} darf={zeitplanRecht && !vorbei} bearbeiten={() => setSheet('zeitplan')} konzept={() => setSheet('konzept')} />
+
+        {vorbei && (
+          <>
+            <Nachbesprechung v={v} ich={ich} gespeichert={nachAenderung} />
+            <button className="btn wide" style={{ margin: '0 0 12px' }} onClick={() => setSheet('nochmal')}>
+              Nochmal aufführen
+            </button>
+          </>
+        )}
 
         {v.art === 'anfrage' && (v.anfrageVon || v.anfrageNotiz) && (
           <div className="card note">
@@ -118,7 +145,7 @@ export function VeranstaltungDetail() {
             [
               ['aufgaben', `Aufgaben ${offeneAufgaben}`],
               ['technik', 'Technik'],
-              ['dateien', 'Dateien'],
+              ['dateien', `Dateien ${dateienAnzahl}`],
               ['wer', "Wer macht's"],
             ] as [Reiter, string][]
           ).map(([k, l]) => (
@@ -128,7 +155,13 @@ export function VeranstaltungDetail() {
           ))}
         </div>
 
-        {reiter === 'aufgaben' && (
+        {reiter === 'aufgaben' && verwalten && !vorbei && (
+          <button className={`btn wide${sitzung ? '' : ' ghost'}`} style={{ margin: '0 0 4px' }} aria-pressed={sitzung} onClick={() => setSitzung(!sitzung)}>
+            {sitzung ? 'Fertig mit Verteilen' : 'Aufgaben verteilen (Sitzung)'}
+          </button>
+        )}
+        {reiter === 'aufgaben' && verwalten && sitzung && !vorbei && <Sitzung v={v} d={daten} ich={ich} geaendert={nachAenderung} />}
+        {reiter === 'aufgaben' && !(verwalten && sitzung && !vorbei) && (
           <AufgabenReiter v={v} d={daten} ich={ich} oeffnen={(a) => setAufgabeId(a.id)} ausfuehren={ausfuehren} neu={() => setSheet('neu')} />
         )}
         {reiter === 'technik' && (
@@ -147,7 +180,7 @@ export function VeranstaltungDetail() {
             <KommtNoch etappe={5} was="Technik anfragen, annehmen und planen, Techniker vor Ort, Packliste und Leih-Protokoll." />
           </>
         )}
-        {reiter === 'dateien' && <KommtNoch etappe={4} was="Im nächsten Schritt (4b): Dateien als Link (OneDrive/SharePoint) an Veranstaltung und Konzept." />}
+        {reiter === 'dateien' && <DateienReiter v={v} d={daten} ich={ich} hinzufuegen={() => setSheet('link')} geaendert={nachAenderung} />}
         {reiter === 'wer' && <WerMachtWas v={v} d={daten} ich={ich} geaendert={nachAenderung} eingeladeneAendern={() => setSheet('eingeladene')} />}
       </main>
 
@@ -164,6 +197,9 @@ export function VeranstaltungDetail() {
       <ZeitplanSheet offen={sheet === 'zeitplan'} v={v} d={daten} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
       <BearbeitenSheet offen={sheet === 'bearbeiten'} v={v} d={daten} ich={ich} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
       <NeueAufgabeSheet offen={sheet === 'neu'} v={v} d={daten} ich={ich} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
+      <KonzeptSheet offen={sheet === 'konzept'} v={v} d={daten} schliessen={() => setSheet(null)} />
+      <NochmalSheet offen={sheet === 'nochmal'} v={v} d={daten} ich={ich} schliessen={() => setSheet(null)} />
+      <LinkSheet offen={sheet === 'link'} v={v} d={daten} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
       <EingeladeneSheet offen={sheet === 'eingeladene'} v={v} d={daten} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
       {meldung}
     </>
@@ -172,7 +208,7 @@ export function VeranstaltungDetail() {
 
 // ---------------------------------------------------------------------------
 
-function OrtUndZeitplan({ v, d, darf, bearbeiten }: { v: Veranstaltung; d: Daten; darf: boolean; bearbeiten: () => void }) {
+function OrtUndZeitplan({ v, d, darf, bearbeiten, konzept }: { v: Veranstaltung; d: Daten; darf: boolean; bearbeiten: () => void; konzept: () => void }) {
   const punkte = d.zeitplan.filter((z) => z.veranstaltungId === v.id)
   return (
     <div className="card note">
@@ -198,6 +234,7 @@ function OrtUndZeitplan({ v, d, darf, bearbeiten }: { v: Veranstaltung; d: Daten
           </p>
         )}
       </div>
+      <KonzeptZeile v={v} d={d} oeffnen={konzept} />
     </div>
   )
 }
@@ -227,7 +264,7 @@ function AufgabenReiter({
     <>
       {v.helfendeGesucht && <HelfendeKarte v={v} d={d} ich={ich} ausfuehren={ausfuehren} />}
       {verwalten && (
-        <button className="btn ghost wide" style={{ margin: 0 }} onClick={neu}>
+        <button className="btn ghost wide" style={{ margin: '8px 0 0' }} onClick={neu}>
           + Aufgabe hinzufügen
         </button>
       )}

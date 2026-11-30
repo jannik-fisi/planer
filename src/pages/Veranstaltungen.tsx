@@ -141,7 +141,7 @@ export function Veranstaltungen() {
             </div>
             {aktiv.key === 'archiv' && (
               <p className="meta hinweis-text" style={{ marginTop: 0 }}>
-                Vergangene Veranstaltungen, die neuesten zuerst.
+                Vergangene Veranstaltungen, die neuesten zuerst. Öffnen und „Nochmal aufführen“, um ein Konzept wieder zu verwenden.
               </p>
             )}
             {aktiv.liste.map((v) => (
