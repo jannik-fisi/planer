@@ -743,6 +743,46 @@ reset role;
 \endif
 
 -- ---------------------------------------------------------------------------
+-- Etappe 7a: Erinnerungen (Web-Push)
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Erinnerungen aufs Handy'
+select test.als('Mia');
+select test.erlaubt($$select public.push_abo_speichern('https://push.example.invalid/mia-handy', repeat('p', 87), repeat('a', 22), 'Android')$$,
+  'Mitglied schaltet Erinnerungen auf dem Handy ein');
+select test.pruefe(test.anzahl('select * from public.push_abos') = 1, 'Mitglied sieht das eigene Gerät');
+select test.verboten($$insert into public.push_abos (endpoint, p256dh, auth) values ('https://push.example.invalid/x', repeat('p', 87), repeat('a', 22))$$,
+  'Geräte werden nur über die Funktion angemeldet');
+select test.verboten($$select public.push_abo_speichern('http://unsicher.invalid/x', repeat('p', 87), repeat('a', 22))$$,
+  'Nur sichere Zustell-Adressen (https)');
+select test.verboten('select * from public.app_schluessel', 'Die App kommt nicht an die Server-Schlüssel');
+select test.verboten('select * from public.erinnerungen_gesendet', 'Die App sieht nicht, welche Erinnerungen verschickt wurden');
+reset role;
+select test.als('Tim');
+select test.pruefe(test.anzahl('select * from public.push_abos') = 0, 'Andere sehen fremde Geräte nicht');
+select test.verboten($$delete from public.push_abos$$, 'Andere melden fremde Geräte nicht ab');
+select test.erlaubt($$select public.push_abo_speichern('https://push.example.invalid/mia-handy', repeat('q', 87), repeat('b', 22), 'Android')$$,
+  'Wird ein Handy weitergegeben, gehört es der Person, die zuletzt eingeschaltet hat');
+reset role;
+select test.pruefe((select p.name from public.push_abos a join public.personen p on p.id = a.person_id
+                    where a.endpoint = 'https://push.example.invalid/mia-handy') = 'T Tim',
+  'Das Gerät steht jetzt bei Tim, nicht mehr bei Mia');
+select test.als('Tim');
+select test.erlaubt($$delete from public.push_abos where endpoint = 'https://push.example.invalid/mia-handy'$$,
+  'Erinnerungen auf dem eigenen Gerät ausschalten');
+reset role;
+select test.als('Nord');
+select test.verboten($$select public.push_abo_speichern('https://push.example.invalid/gast', repeat('p', 87), repeat('a', 22))$$,
+  'Gast-Zugänge schalten (noch) keine Erinnerungen ein');
+reset role;
+select test.als('server');
+select test.erlaubt($$insert into public.app_schluessel (name, wert) values ('t-test', 'x')$$, 'Server-Funktion legt Schlüssel ab');
+select test.erlaubt($$insert into public.erinnerungen_gesendet (art, bezug, person_id)
+    values ('heute', 'e4000000-0000-4000-8000-000000000003', 'e1000000-0000-4000-8000-000000000004')$$,
+  'Server-Funktion merkt sich verschickte Erinnerungen');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

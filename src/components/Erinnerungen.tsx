@@ -1,0 +1,107 @@
+// Etappe 7a: Erinnerungen aufs Handy einschalten, testen, ausschalten
+import { useCallback, useEffect, useState } from 'react'
+import { Icon } from './Icon'
+import { ausschalten, einschalten, istIPhone, pushStand, testen, type PushStand } from '../lib/push'
+
+export function useErinnerungen(meldung: (text: string) => void) {
+  const [stand, setStand] = useState<PushStand>('laedt')
+  const [laeuft, setLaeuft] = useState(false)
+  const pruefen = useCallback(() => void pushStand().then(setStand).catch(() => setStand('nicht-moeglich')), [])
+  useEffect(pruefen, [pruefen])
+  const los = (f: () => Promise<{ ok: boolean; text: string }>) => async () => {
+    setLaeuft(true)
+    const r = await f()
+    setLaeuft(false)
+    meldung(r.text)
+    pruefen()
+  }
+  return { stand, laeuft, einschalten: los(einschalten), ausschalten: los(ausschalten), testen: los(testen) }
+}
+
+/** Große Karte oben auf „Heute“: einschalten oder testen */
+export function ErinnerungenKarte({ meldung }: { meldung: (text: string) => void }) {
+  const e = useErinnerungen(meldung)
+  if (e.stand === 'laedt' || e.stand === 'nicht-moeglich') return null
+  if (e.stand === 'iphone-home')
+    return (
+      <div className="card note">
+        <b>Erinnerungen aufs iPhone</b>
+        <p className="meta" style={{ display: 'block' }}>
+          Auf dem iPhone geht das nur in der installierten App: In Safari unten auf <b>Teilen</b> tippen → <b>Zum Home-Bildschirm</b>. Dann
+          die App vom Home-Bildschirm öffnen, einmal anmelden und hier „Erinnerungen einschalten“.
+        </p>
+      </div>
+    )
+  if (e.stand === 'blockiert')
+    return (
+      <div className="card note">
+        <b>Benachrichtigungen sind blockiert</b>
+        <p className="meta" style={{ display: 'block' }}>
+          {istIPhone()
+            ? 'In den Einstellungen des iPhones unter „Mitteilungen“ → „JuKi Planer“ erlauben.'
+            : 'In den Einstellungen des Handys (oder im Browser über das Schloss-Symbol) die Benachrichtigungen für den JuKi Planer erlauben.'}
+        </p>
+      </div>
+    )
+  return (
+    <button className="alertbtn" disabled={e.laeuft} onClick={() => void (e.stand === 'an' ? e.testen() : e.einschalten())}>
+      <Icon name="bell" />
+      <span>
+        <b>{e.stand === 'an' ? 'Erinnerung testen' : 'Erinnerungen einschalten'}</b>
+        <br />
+        <small>
+          {e.laeuft
+            ? 'Einen Moment …'
+            : e.stand === 'an'
+              ? 'So erscheint eine fällige Aufgabe auf dem Handy'
+              : '3 Tage vorher und am Fälligkeitstag kommt eine Nachricht aufs Handy'}
+        </small>
+      </span>
+    </button>
+  )
+}
+
+/** Abschnitt im Profil: Stand auf diesem Gerät, ein/aus, testen */
+export function ErinnerungenProfil({ meldung }: { meldung: (text: string) => void }) {
+  const e = useErinnerungen(meldung)
+  const text: Record<PushStand, string> = {
+    laedt: 'Wird geprüft …',
+    'nicht-moeglich': 'Dieser Browser kann keine Benachrichtigungen. Am Handy: Chrome (Android) oder die installierte App (iPhone) nutzen.',
+    'iphone-home': 'Auf dem iPhone erst über Teilen → „Zum Home-Bildschirm“ installieren und dort einschalten.',
+    blockiert: 'Benachrichtigungen sind für diese App blockiert. Bitte in den Einstellungen erlauben.',
+    aus: 'Aus. Du bekommst keine Erinnerungen auf dieses Gerät.',
+    an: 'An. Erinnerungen kommen 3 Tage vorher und am Fälligkeitstag. Leitest du eine Veranstaltung, kommt auch ein Hinweis bei überfälligen Aufgaben.',
+  }
+  return (
+    <>
+      <h3>Erinnerungen auf diesem Gerät</h3>
+      <div className="card note">
+        <div className="tbar">
+          <b>Benachrichtigungen</b>
+          <span className={`chip ${e.stand === 'an' ? 'grn' : ''}`}>{e.stand === 'an' ? 'an' : e.stand === 'laedt' ? '…' : 'aus'}</span>
+        </div>
+        <p className="meta" style={{ display: 'block' }}>
+          {text[e.stand]}
+        </p>
+        {e.stand === 'aus' && (
+          <button className="btn wide" disabled={e.laeuft} onClick={() => void e.einschalten()}>
+            Erinnerungen einschalten
+          </button>
+        )}
+        {e.stand === 'an' && (
+          <div className="act2" style={{ marginTop: 8, marginBottom: 0 }}>
+            <button className="btn" disabled={e.laeuft} onClick={() => void e.testen()}>
+              Erinnerung testen
+            </button>
+            <button className="btn ghost" disabled={e.laeuft} onClick={() => void e.ausschalten()}>
+              Ausschalten
+            </button>
+          </div>
+        )}
+        <p className="meta" style={{ display: 'block', marginBottom: 0 }}>
+          Gilt nur für dieses Gerät. Auf dem Handy und dem Laptop jeweils einzeln einschalten.
+        </p>
+      </div>
+    </>
+  )
+}

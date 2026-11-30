@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Kopf } from '../components/Layout'
+import { ErinnerungenProfil } from '../components/Erinnerungen'
+import { ausschalten } from '../lib/push'
 import { Avatar, useMeldung } from '../components/Bausteine'
 import { rollenText, useAnmeldung } from '../lib/anmeldung'
 
@@ -29,6 +31,8 @@ export function Profil() {
           Name oder Adresse falsch? Sag der Leitung Bescheid, sie kann beides unter „Mitglieder“ ändern.
         </p>
 
+        <ErinnerungenProfil meldung={zeigeMeldung} />
+
         <h3>Anmeldung</h3>
         <div className="card note">
           <p style={{ margin: 0 }}>
@@ -47,7 +51,16 @@ export function Profil() {
           >
             Auf allen anderen Geräten abmelden
           </button>
-          <button className="btn no wide" disabled={laeuft} onClick={() => void abmelden('local')}>
+          <button
+            className="btn no wide"
+            disabled={laeuft}
+            onClick={async () => {
+              // Erinnerungen dieses Geräts gehören dann niemandem mehr (z. B. geliehenes Handy)
+              setLaeuft(true)
+              await ausschalten().catch(() => undefined)
+              await abmelden('local')
+            }}
+          >
             Auf diesem Gerät abmelden
           </button>
         </div>

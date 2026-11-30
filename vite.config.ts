@@ -53,7 +53,7 @@ export default defineConfig({
     VitePWA({
       // Neue Version wird nicht still eingespielt, sondern per Hinweis angeboten
       registerType: 'prompt',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'logo.png', 'logo-marke.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'logo.png', 'logo-marke.png', 'badge-96.png'],
       manifest: {
         name: 'JuKi Planer',
         short_name: 'JuKi Planer',
@@ -73,7 +73,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['404.html'],
+        globIgnores: ['404.html', 'push-sw.js'],
+        // Benachrichtigungen (Etappe 7a): eigener kleiner Teil des Service Workers
+        importScripts: ['push-sw.js'],
         navigateFallback: `${base}index.html`,
       },
     }),
