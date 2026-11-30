@@ -4,11 +4,12 @@ import { Kopf, KommtNoch } from '../components/Layout'
 import { Icon, type IconName } from '../components/Icon'
 import { useMeldung } from '../components/Bausteine'
 import { AufgabeSheet, AufgabeZeile, personName, type Ergebnis } from '../components/Veranstaltung'
+import { technikHinweise } from '../components/Technik'
 import { supabase } from '../lib/supabase'
 import { useAnmeldung } from '../lib/anmeldung'
 import { datumKurz, heute, tageBis, useDaten, type Daten, type IchKurz } from '../lib/daten'
 
-type Hinweis = { key: string; farbe: string; titel: string; text: string; ziel: string }
+type Hinweis = { key: string; farbe: string; titel: string; text: string; ziel: string; reiter?: string }
 
 /** Hinweise wie im Prototyp: was gerade Aufmerksamkeit braucht */
 function hinweiseFuer(d: Daten, ich: IchKurz): Hinweis[] {
@@ -52,7 +53,12 @@ export function Heute() {
 
   if (!ich) return null
 
-  const hinweise = daten ? hinweiseFuer(daten, ich) : []
+  const hinweise = daten
+    ? [
+        ...technikHinweise(daten, ich).map((t) => ({ ...t, ziel: `/veranstaltungen/${t.veranstaltungId}`, reiter: 'technik' })),
+        ...hinweiseFuer(daten, ich),
+      ]
+    : []
   if (ich.istLeitung && offeneEinladungen > 0) {
     hinweise.unshift({
       key: 'einladungen',
@@ -116,7 +122,7 @@ export function Heute() {
             <h3 style={{ marginTop: 4 }}>Hinweise · {hinweise.length}</h3>
             <div className="card">
               {hinweise.map((x) => (
-                <Link className="row hint" to={x.ziel} key={x.key}>
+                <Link className="row hint" to={x.ziel} state={x.reiter ? { reiter: x.reiter } : undefined} key={x.key}>
                   <span className={`dot ${x.farbe}`} />
                   <div className="grow">
                     <span className="t">{x.titel}</span>

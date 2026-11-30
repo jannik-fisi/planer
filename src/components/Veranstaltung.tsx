@@ -24,7 +24,7 @@ export const zustaendigName = (d: Daten, a: Aufgabe) =>
   a.personId ? personName(d, a.personId) : a.gemeindeId ? (d.gemeinden.get(a.gemeindeId) ?? 'Gemeinde') : ''
 
 /** Karte in der Veranstaltungsliste */
-export function VeranstaltungKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
+export function VeranstaltungKarte({ v, d, reiter }: { v: Veranstaltung; d: Daten; reiter?: string }) {
   const auf = d.aufgaben.filter((a) => a.veranstaltungId === v.id)
   const fertig = auf.filter((a) => a.erledigtAm).length
   const prozent = auf.length ? Math.round((fertig / auf.length) * 100) : 0
@@ -33,7 +33,7 @@ export function VeranstaltungKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
   const helfend = d.helfende.filter((h) => h.veranstaltungId === v.id).length
   const nr = v.konzeptId ? d.veranstaltungen.filter((x) => x.konzeptId === v.konzeptId && x.datum <= v.datum).length : 0
   return (
-    <Link className="card ev" to={`/veranstaltungen/${v.id}`}>
+    <Link className="card ev" to={`/veranstaltungen/${v.id}`} state={reiter ? { reiter } : undefined}>
       <span className="datum-box">
         <b>{t.tag}</b>
         {t.monat}

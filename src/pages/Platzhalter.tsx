@@ -1,16 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Kopf, KommtNoch } from '../components/Layout'
-
-export function Technik() {
-  return (
-    <>
-      <Kopf titel="Technik" sub="Kalender und Bestand" />
-      <main className="main">
-        <KommtNoch etappe={5} was="Anfragen (Angefragt → Angenommen → Geplant), Kalender mit Bedarfsprüfung, Bestand mit Cases, Defekte, Inventur, Packliste und Leih-Protokoll mit Unterschrift." />
-      </main>
-    </>
-  )
-}
+import { Kopf } from '../components/Layout'
 
 export function NichtGefunden() {
   return (

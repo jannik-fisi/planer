@@ -1,0 +1,568 @@
+// Etappe 5a: Technik-Anfragen – Angefragt → Angenommen → Geplant (oder Abgelehnt), Techniker vor Ort,
+// Ansprechperson von außen und „Anfrage eintragen“
+import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Avatar, Sheet } from './Bausteine'
+import { KommtNoch } from './Layout'
+import { personName } from './Veranstaltung'
+import { supabase } from '../lib/supabase'
+import {
+  TECHNIK_STATUS,
+  darfVerwalten,
+  datumKurz,
+  fehlerText,
+  heute,
+  plusTage,
+  tageBis,
+  type Daten,
+  type IchKurz,
+  type TechnikAnfrage,
+  type Veranstaltung,
+} from '../lib/daten'
+
+/** Wer darf die Kontaktdaten der Ansprechperson sehen und ändern? (wie in der Datenbank) */
+export const darfKontakt = (v: Veranstaltung, ich: IchKurz) =>
+  ich.istTechnik || ich.istLeitung || v.erstelltVon === ich.id || v.leitungId === ich.id
+
+/** Wer eine Technik-Anfrage stellen darf: Verwaltende, wer angelegt hat, wer eine Aufgabe hat, Technik */
+const darfAnfragen = (v: Veranstaltung, d: Daten, ich: IchKurz) =>
+  darfVerwalten(v, ich) || ich.istTechnik || v.erstelltVon === ich.id || d.aufgaben.some((a) => a.veranstaltungId === v.id && a.personId === ich.id)
+
+const vonText = (d: Daten, t: TechnikAnfrage, ich: IchKurz) =>
+  t.angefragtVon ? (t.angefragtVon === ich.id ? 'dir' : personName(d, t.angefragtVon)) : t.angefragtVonGemeinde ? (d.gemeinden.get(t.angefragtVonGemeinde) ?? 'Gast') : '?'
+
+function Stufen({ status }: { status: TechnikAnfrage['status'] }) {
+  const k = ['angefragt', 'angenommen', 'geplant'].indexOf(status)
+  if (k < 0) return null
+  return (
+    <div className="steps" aria-label={`Stand: ${TECHNIK_STATUS[status][1]}`}>
+      {['Angefragt', 'Angenommen', 'Geplant'].map((l, i) => (
+        <span key={l} style={{ display: 'contents' }}>
+          {i > 0 && <em />}
+          <span className={i <= k ? 'on' : ''}>{l}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** Karte „Anfrage von außen“ oben in der Veranstaltung: von wem, was, Ansprechperson */
+export function AnfrageKarte({ v, d, ich, bearbeiten }: { v: Veranstaltung; d: Daten; ich: IchKurz; bearbeiten: () => void }) {
+  const kontakt = d.ansprechpersonen.get(v.id)
+  const darf = darfKontakt(v, ich)
+  if (v.art !== 'anfrage' && !kontakt) return null
+  return (
+    <div className="card note">
+      <div className="tbar">
+        <b>Anfrage</b>
+        {darf && (
+          <button className="btn sm ghost" onClick={bearbeiten}>
+            {kontakt ? 'Kontakt ändern' : '+ Ansprechperson'}
+          </button>
+        )}
+      </div>
+      {v.anfrageVon && <div className="meta">{v.anfrageVon}</div>}
+      {v.anfrageNotiz && <p style={{ whiteSpace: 'pre-wrap' }}>{v.anfrageNotiz}</p>}
+      {kontakt && (
+        <div className="meta">
+          <span>
+            <b>Ansprechperson:</b> {kontakt.name ?? ''}
+          </span>
+          {kontakt.handy && <a href={`tel:${kontakt.handy.replace(/[^\d+]/g, '')}`}>{kontakt.handy}</a>}
+          {kontakt.email && (
+            <a href={`mailto:${kontakt.email}`} style={{ overflowWrap: 'anywhere' }}>
+              {kontakt.email}
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function TechnikReiter({
+  v,
+  d,
+  ich,
+  geaendert,
+}: {
+  v: Veranstaltung
+  d: Daten
+  ich: IchKurz
+  geaendert: (text: string) => Promise<void>
+}) {
+  const t = d.technik.get(v.id)
+  const [text, setText] = useState('')
+  const [grund, setGrund] = useState<string | null>(null)
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const vorOrt = d.vorOrt.filter((o) => o.veranstaltungId === v.id).map((o) => o.personId)
+  const technik = ich.istTechnik
+  const vorbei = tageBis(v.datum) < 0
+
+  const los = async (aktion: () => PromiseLike<{ error: { code?: string; message?: string } | null }>, ok: string) => {
+    setLaeuft(true)
+    setFehler('')
+    const { error } = await aktion()
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    setGrund(null)
+    await geaendert(ok)
+  }
+  const anfrage = (werte: Record<string, unknown>) => supabase.from('technik_anfragen').update(werte).eq('veranstaltung_id', v.id)
+
+  // Noch keine Anfrage
+  if (!t) {
+    if (technik)
+      return (
+        <div className="card note">
+          <b>Noch keine Technik-Anfrage</b>
+          <p className="meta" style={{ display: 'block' }}>
+            Als Technik kannst du die Veranstaltung direkt übernehmen und planen.
+          </p>
+          {fehler && <p className="fehler" role="alert">{fehler}</p>}
+          <button
+            className="btn wide"
+            disabled={laeuft}
+            onClick={() =>
+              void los(
+                () =>
+                  supabase.from('technik_anfragen').insert({
+                    veranstaltung_id: v.id,
+                    beschreibung: 'Von der Technik direkt übernommen.',
+                    status: 'angenommen',
+                    zustaendig_id: ich.id,
+                  }),
+                'Übernommen. Du kümmerst dich um die Technik.',
+              )
+            }
+          >
+            Selbst übernehmen
+          </button>
+        </div>
+      )
+    if (!darfAnfragen(v, d, ich) || vorbei) return <div className="card empty">Für diese Veranstaltung ist keine Technik angefragt.</div>
+    return (
+      <>
+        <p className="meta hinweis-text" style={{ marginTop: 0 }}>
+          Beschreibt einfach, was ihr braucht. Die Technik klärt die Details mit euch und plant den Rest.
+        </p>
+        <form
+          className="card form"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault()
+            if (!text.trim()) return setFehler('Beschreib kurz, was ihr braucht.')
+            void los(
+              () => supabase.from('technik_anfragen').insert({ veranstaltung_id: v.id, beschreibung: text.trim() }),
+              'Gesendet. Die Technik sieht die Anfrage jetzt.',
+            )
+          }}
+        >
+          <label>
+            Was braucht ihr?
+            <textarea rows={3} value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} placeholder="z. B. Licht für die Bühne und Mikros für 2 Leute" />
+          </label>
+          {fehler && <p className="fehler" role="alert">{fehler}</p>}
+          <button className="btn" disabled={laeuft}>
+            An die Technik senden
+          </button>
+        </form>
+      </>
+    )
+  }
+
+  const [farbe, label] = TECHNIK_STATUS[t.status]
+  const ichVorOrt = vorOrt.includes(ich.id)
+  const karte = (
+    <div className="card note">
+      <div className="tbar">
+        <b>Technik-Anfrage</b>
+        <span className={`chip ${farbe}`}>{label.replace('Technik ', '')}</span>
+      </div>
+      <Stufen status={t.status} />
+      <p style={{ whiteSpace: 'pre-wrap' }}>{t.beschreibung}</p>
+      <div className="meta">
+        <span>angefragt von {vonText(d, t, ich)}</span>
+        {t.zustaendigId && <span>{t.zustaendigId === ich.id ? 'Du kümmerst dich' : `${personName(d, t.zustaendigId)} kümmert sich`}</span>}
+      </div>
+      {t.status === 'abgelehnt' && t.ablehnungsgrund && (
+        <p>
+          <b>Begründung:</b> {t.ablehnungsgrund}
+        </p>
+      )}
+    </div>
+  )
+  const vorOrtKarte = (t.status === 'angenommen' || t.status === 'geplant') && (
+    <div className="card row" style={{ marginBottom: 12 }}>
+      <div className="grow">
+        <span className="t">Techniker vor Ort</span>
+        <div className="meta">
+          {vorOrt.length ? (
+            <>
+              <span className="avs">
+                {vorOrt.map((p) => (
+                  <Avatar key={p} id={p} name={personName(d, p)} />
+                ))}
+              </span>
+              <span>{vorOrt.map((p) => (p === ich.id ? 'du' : personName(d, p))).join(', ')}</span>
+            </>
+          ) : (
+            <span className="chip red">Noch niemand, mindestens 1 nötig</span>
+          )}
+        </div>
+      </div>
+      {technik && !vorbei && (
+        <button
+          className={`btn sm${ichVorOrt ? ' ghost' : ''}`}
+          disabled={laeuft}
+          onClick={() =>
+            void los(
+              () =>
+                ichVorOrt
+                  ? supabase.from('technik_vor_ort').delete().eq('veranstaltung_id', v.id).eq('person_id', ich.id)
+                  : supabase.from('technik_vor_ort').insert({ veranstaltung_id: v.id }),
+              ichVorOrt
+                ? vorOrt.length === 1
+                  ? 'Ausgetragen. Jetzt ist niemand mehr vor Ort, alle Techniker sehen einen Hinweis.'
+                  : 'Ausgetragen.'
+                : 'Eingetragen. Der Einsatz steht jetzt unter Heute.',
+            )
+          }
+        >
+          {ichVorOrt ? 'Austragen' : 'Ich bin dabei'}
+        </button>
+      )}
+    </div>
+  )
+
+  // Ansicht für alle ohne Technik-Rolle: nur Stand, Zuständige:r und wer vor Ort ist
+  if (!technik) {
+    const info = {
+      angefragt: 'Die Technik schaut sich die Anfrage an. Sobald jemand sie annimmt, steht hier, wer sich kümmert.',
+      angenommen: `${t.zustaendigId ? personName(d, t.zustaendigId) : 'Die Technik'} meldet sich, um genau zu klären, was gebraucht wird.`,
+      geplant: 'Alles geplant. Die Technik bringt mit, was ihr braucht.',
+      abgelehnt: '',
+    }[t.status]
+    return (
+      <>
+        {karte}
+        {vorOrtKarte}
+        {info && <p className="meta hinweis-text">{info}</p>}
+      </>
+    )
+  }
+
+  return (
+    <>
+      {karte}
+      {t.status === 'angefragt' && grund === null && (
+        <>
+          <div className="act2">
+            <button className="btn" disabled={laeuft} onClick={() => void los(() => anfrage({ status: 'angenommen', zustaendig_id: ich.id }), `Angenommen. Du kümmerst dich und klärst die Details mit ${vonText(d, t, ich)}.`)}>
+              Annehmen
+            </button>
+            <button className="btn no" disabled={laeuft} onClick={() => setGrund('')}>
+              Ablehnen
+            </button>
+          </div>
+          <p className="meta hinweis-text">Annehmen heißt: Du kümmerst dich und klärst die Details. Danach planst du die Technik.</p>
+        </>
+      )}
+      {grund !== null && (
+        <form
+          className="card form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!grund.trim()) return setFehler('Bitte eine kurze Begründung angeben.')
+            void los(() => anfrage({ status: 'abgelehnt', ablehnungsgrund: grund.trim(), zustaendig_id: ich.id }), 'Abgelehnt. Die Begründung steht in der Anfrage.')
+          }}
+        >
+          <label>
+            Warum klappt es nicht?
+            <textarea rows={3} value={grund} maxLength={1000} onChange={(e) => setGrund(e.target.value)} placeholder="z. B. An dem Tag ist unsere Technik schon komplett im Einsatz." />
+          </label>
+          {fehler && <p className="fehler" role="alert">{fehler}</p>}
+          <div className="act2">
+            <button className="btn no" disabled={laeuft}>
+              Ablehnen
+            </button>
+            <button type="button" className="btn ghost" onClick={() => setGrund(null)}>
+              Abbrechen
+            </button>
+          </div>
+        </form>
+      )}
+      {vorOrtKarte}
+      {t.status === 'angenommen' && (
+        <>
+          <button className="btn wide" style={{ marginTop: 0 }} disabled={laeuft || !vorOrt.length} onClick={() => void los(() => anfrage({ status: 'geplant' }), 'Geplant. Alle Beteiligten sehen: Die Technik steht.')}>
+            Als geplant markieren
+          </button>
+          {!vorOrt.length && <p className="meta hinweis-text">Geht erst, wenn mindestens ein Techniker vor Ort eingetragen ist.</p>}
+          {t.zustaendigId === ich.id && (
+            <button className="btn ghost wide" disabled={laeuft} onClick={() => void los(() => anfrage({ status: 'angefragt', zustaendig_id: null }), 'Abgegeben. Die Anfrage ist wieder offen für alle Techniker.')}>
+              Zuständigkeit abgeben
+            </button>
+          )}
+        </>
+      )}
+      {t.status === 'geplant' && !vorbei && (
+        <button className="btn ghost wide" disabled={laeuft} onClick={() => void los(() => anfrage({ status: 'angenommen' }), 'Wieder auf „angenommen“ gesetzt.')}>
+          Doch noch nicht fertig geplant
+        </button>
+      )}
+      {t.status === 'abgelehnt' && !vorbei && (
+        <button className="btn ghost wide" disabled={laeuft} onClick={() => void los(() => anfrage({ status: 'angefragt', ablehnungsgrund: null, zustaendig_id: null }), 'Wieder geöffnet. Die Anfrage ist offen für alle Techniker.')}>
+          Wieder öffnen
+        </button>
+      )}
+      {fehler && grund === null && <p className="fehler" role="alert">{fehler}</p>}
+      {t.status !== 'abgelehnt' && <KommtNoch etappe={5} was="Im nächsten Schritt (5b): Geräte planen mit Verfügbarkeit, Packliste, Leihgaben und Leih-Protokoll." />}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Hinweise für „Heute“
+// ---------------------------------------------------------------------------
+
+export type TechnikHinweis = { key: string; farbe: string; titel: string; text: string; veranstaltungId: string }
+
+export function technikHinweise(d: Daten, ich: IchKurz): TechnikHinweis[] {
+  const raus: TechnikHinweis[] = []
+  const h = heute()
+  for (const v of d.veranstaltungen.filter((x) => x.datum >= h)) {
+    const t = d.technik.get(v.id)
+    if (!t) continue
+    const vorOrt = d.vorOrt.some((o) => o.veranstaltungId === v.id)
+    if (ich.istTechnik) {
+      if (t.status === 'angefragt') raus.push({ key: `neu-${v.id}`, farbe: 'acc', titel: 'Neue Technik-Anfrage', text: `${v.titel} · ${datumKurz(v.datum)}`, veranstaltungId: v.id })
+      if ((t.status === 'angenommen' || t.status === 'geplant') && !vorOrt) {
+        const dringend = tageBis(v.datum) <= 7
+        raus.push({
+          key: `vorort-${v.id}`,
+          farbe: dringend ? 'red' : 'org',
+          titel: dringend ? 'Dringend: kein Techniker vor Ort' : 'Noch kein Techniker vor Ort eingetragen',
+          text: `${v.titel} · ${datumKurz(v.datum)}`,
+          veranstaltungId: v.id,
+        })
+      }
+      if (t.status === 'angenommen' && t.zustaendigId === ich.id)
+        raus.push({ key: `klaeren-${v.id}`, farbe: 'org', titel: 'Details klären und fertig planen', text: `${v.titel} · angefragt von ${vonText(d, t, ich)}`, veranstaltungId: v.id })
+    } else if (t.angefragtVon === ich.id) {
+      const titel = {
+        angefragt: 'Deine Technik-Anfrage liegt bei der Technik',
+        angenommen: `${t.zustaendigId ? personName(d, t.zustaendigId) : 'Die Technik'} hat deine Technik-Anfrage angenommen`,
+        geplant: 'Technik für deine Anfrage ist geplant',
+        abgelehnt: 'Deine Technik-Anfrage wurde abgelehnt',
+      }[t.status]
+      raus.push({ key: `meine-${v.id}`, farbe: TECHNIK_STATUS[t.status][0], titel, text: v.titel, veranstaltungId: v.id })
+    }
+  }
+  return raus
+}
+
+// ---------------------------------------------------------------------------
+// Anfrage eintragen (von außen: WhatsApp, Mail, Gespräch)
+// ---------------------------------------------------------------------------
+
+export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boolean; vorschlagDatum?: string | null; schliessen: () => void }) {
+  const navigate = useNavigate()
+  const [f, setF] = useState({ titel: '', von: '', datum: '', ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3' })
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const setze = (k: keyof typeof f) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
+    setF({ ...f, [k]: e.target.type === 'checkbox' ? !!e.target.checked : e.target.value })
+
+  useEffect(() => {
+    if (!offen) return
+    setF({ titel: '', von: '', datum: vorschlagDatum ?? plusTage(heute(), 21), ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3' })
+    setFehler('')
+  }, [offen, vorschlagDatum])
+
+  const absenden = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!f.von.trim() || !f.datum || !f.was.trim()) return setFehler('Bitte ausfüllen: von wem, wann und was gebraucht wird.')
+    if (!f.technik && !f.helfende) return setFehler('Wähle Technik, Helfende oder beides.')
+    const anzahl = Math.max(1, Math.min(100, parseInt(f.anzahl) || 1))
+    setLaeuft(true)
+    const { data, error } = await supabase.rpc('anfrage_eintragen', {
+      p_titel: f.titel,
+      p_von: f.von,
+      p_datum: f.datum,
+      p_ort: f.ort,
+      p_was: f.was,
+      p_technik: f.technik,
+      p_helfende: f.helfende ? anzahl : null,
+      p_kontakt_name: f.name,
+      p_kontakt_handy: f.handy,
+      p_kontakt_email: f.email,
+    })
+    setLaeuft(false)
+    if (error || !data) return setFehler(fehlerText(error))
+    schliessen()
+    navigate(`/veranstaltungen/${String(data)}`, {
+      state: {
+        reiter: f.technik && !f.helfende ? 'technik' : 'aufgaben',
+        meldung: f.helfende
+          ? `Weitergeleitet. Alle sehen die Anfrage, bis ${anzahl} ${anzahl === 1 ? 'Person' : 'Leute'} dabei sind.`
+          : 'An die Technik weitergeleitet. Nur die Technik und du sehen die Anfrage.',
+      },
+    })
+  }
+
+  return (
+    <Sheet titel="Anfrage eintragen" offen={offen} schliessen={schliessen}>
+      <p className="meta" style={{ display: 'block' }}>
+        Für alles, was per WhatsApp, Mail oder im Gespräch von außen reinkommt.
+      </p>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={absenden} noValidate>
+        <label>
+          Von wem?
+          <input value={f.von} onChange={setze('von')} placeholder="z. B. Gemeinde Ost, per WhatsApp an Lena" maxLength={200} />
+        </label>
+        <label>
+          Name der Veranstaltung (wenn bekannt)
+          <input value={f.titel} onChange={setze('titel')} placeholder="z. B. Seniorenadvent Gemeinde Ost" maxLength={120} />
+        </label>
+        <div className="two">
+          <label>
+            Datum
+            <input type="date" value={f.datum} onChange={setze('datum')} />
+          </label>
+          <label>
+            Ort
+            <input value={f.ort} onChange={setze('ort')} placeholder="z. B. Gemeindehaus" maxLength={120} />
+          </label>
+        </div>
+        <label>
+          Was wird gebraucht?
+          <textarea rows={3} value={f.was} onChange={setze('was')} maxLength={2000} placeholder="z. B. Licht und Ton für ein Konzert in der Kirche" />
+        </label>
+        <b style={{ fontSize: 14, marginTop: 4 }}>Ansprechperson (wenn bekannt)</b>
+        <div className="two">
+          <label>
+            Name
+            <input value={f.name} onChange={setze('name')} placeholder="z. B. Frau Berger" maxLength={100} autoComplete="off" />
+          </label>
+          <label>
+            Handy
+            <input type="tel" value={f.handy} onChange={setze('handy')} placeholder="0170 …" maxLength={40} autoComplete="off" />
+          </label>
+        </div>
+        <label>
+          E-Mail
+          <input type="email" inputMode="email" autoCapitalize="off" value={f.email} onChange={setze('email')} placeholder="name@gemeinde.de" autoComplete="off" />
+        </label>
+        <p className="meta" style={{ display: 'block', margin: 0 }}>
+          Die Kontaktdaten sehen nur die Technik, die Leitung und du.
+        </p>
+        <label className="cb">
+          <input type="checkbox" checked={f.technik} onChange={setze('technik')} /> Technik wird gebraucht (geht an die Technik)
+        </label>
+        <label className="cb">
+          <input type="checkbox" checked={f.helfende} onChange={setze('helfende')} /> Helfende werden gesucht
+        </label>
+        {f.helfende && (
+          <>
+            <label>
+              Wie viele Personen?
+              <input type="number" min={1} max={100} inputMode="numeric" value={f.anzahl} onChange={setze('anzahl')} />
+            </label>
+            <p className="meta" style={{ display: 'block', margin: 0 }}>
+              Die Anfrage ist für alle sichtbar, bis genug Leute dabei sind. Danach sehen sie nur noch die Eingetragenen.
+            </p>
+          </>
+        )}
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird eingetragen …' : 'Weiterleiten'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Ansprechperson ändern
+// ---------------------------------------------------------------------------
+
+export function KontaktSheet({
+  offen,
+  v,
+  d,
+  schliessen,
+  fertig,
+}: {
+  offen: boolean
+  v: Veranstaltung
+  d: Daten
+  schliessen: () => void
+  fertig: (text: string) => Promise<void>
+}) {
+  const alt = d.ansprechpersonen.get(v.id)
+  const [name, setName] = useState('')
+  const [handy, setHandy] = useState('')
+  const [email, setEmail] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  useEffect(() => {
+    if (!offen) return
+    setName(alt?.name ?? '')
+    setHandy(alt?.handy ?? '')
+    setEmail(alt?.email ?? '')
+    setFehler('')
+  }, [offen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    const werte = { name: name.trim() || null, handy: handy.trim() || null, email: email.trim() || null }
+    if (werte.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(werte.email)) return setFehler('Die E-Mail-Adresse sieht nicht richtig aus.')
+    setLaeuft(true)
+    const leer = !werte.name && !werte.handy && !werte.email
+    const { error } = leer
+      ? await supabase.from('ansprechpersonen').delete().eq('veranstaltung_id', v.id)
+      : alt
+        ? await supabase.from('ansprechpersonen').update(werte).eq('veranstaltung_id', v.id)
+        : await supabase.from('ansprechpersonen').insert({ veranstaltung_id: v.id, ...werte })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await fertig(leer ? 'Kontaktdaten gelöscht.' : 'Gespeichert.')
+  }
+
+  return (
+    <Sheet titel="Ansprechperson" offen={offen} schliessen={schliessen}>
+      <p className="meta" style={{ display: 'block' }}>
+        Sehen nur die Technik, die Leitung, wer die Anfrage eingetragen hat und die Veranstaltungsleitung. Alles leer lassen löscht die
+        Kontaktdaten.
+      </p>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern} noValidate>
+        <label>
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="off" />
+        </label>
+        <div className="two">
+          <label>
+            Handy
+            <input type="tel" value={handy} onChange={(e) => setHandy(e.target.value)} maxLength={40} autoComplete="off" />
+          </label>
+          <label>
+            E-Mail
+            <input type="email" inputMode="email" autoCapitalize="off" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+          </label>
+        </div>
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          Speichern
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
