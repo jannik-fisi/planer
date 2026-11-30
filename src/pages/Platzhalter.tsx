@@ -1,18 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Kopf, KommtNoch } from '../components/Layout'
 
-export function Veranstaltungen() {
-  return (
-    <>
-      <Kopf titel="Veranstaltungen" sub="Alles, was du sehen darfst" />
-      <main className="main">
-        <KommtNoch etappe={4} was="Liste und Kalender, Filter, Anlegen mit Vorlage, Aufgaben verteilen, Kommentare, Archiv und „Nochmal aufführen“." />
-        <KommtNoch etappe={6} was="Dateien an Veranstaltungen und Konzepten (zum Start als Link, Fotos direkt)." />
-      </main>
-    </>
-  )
-}
-
 export function Technik() {
   return (
     <>

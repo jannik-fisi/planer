@@ -1,0 +1,234 @@
+// Veranstaltungen, Aufgaben & Co. laden (Etappe 4a)
+// Die Datenbank liefert nur, was die angemeldete Person sehen darf (Row Level Security).
+// Darum lädt die App einfach „alles“ – bei ca. 20 Leuten sind das wenige Hundert Zeilen.
+
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from './supabase'
+
+export type Sichtbarkeit = 'alle' | 'technik' | 'eingeladene'
+export type TechnikStatus = 'angefragt' | 'angenommen' | 'geplant' | 'abgelehnt'
+
+export type Veranstaltung = {
+  id: string
+  titel: string
+  datum: string // JJJJ-MM-TT
+  art: 'juki' | 'anfrage'
+  vorlageId: string | null
+  ort: string
+  sichtbarkeit: Sichtbarkeit
+  leitungId: string | null
+  erstelltVon: string | null
+  konzeptId: string | null
+  anfrageVon: string | null
+  anfrageNotiz: string | null
+  helfendeGesucht: number | null
+}
+
+export type Aufgabe = {
+  id: string
+  veranstaltungId: string
+  titel: string
+  beschreibung: string | null
+  personId: string | null
+  gemeindeId: string | null
+  faelligAm: string
+  erledigtAm: string | null
+}
+
+export type PersonKurz = { id: string; name: string; entfernt: boolean; istTechnik: boolean }
+export type Vorlage = { id: string; name: string; aufgaben: { titel: string; tage: number }[]; zeitplan: number }
+export type ZeitplanPunkt = { id: string; veranstaltungId: string; uhrzeit: string; was: string }
+
+export type Daten = {
+  veranstaltungen: Veranstaltung[]
+  aufgaben: Aufgabe[]
+  personen: Map<string, PersonKurz>
+  gemeinden: Map<string, string>
+  technik: Map<string, { status: TechnikStatus; zustaendigId: string | null }>
+  vorOrt: { veranstaltungId: string; personId: string }[]
+  helfende: { veranstaltungId: string; personId: string }[]
+  eingeladene: { veranstaltungId: string; personId: string }[]
+  zeitplan: ZeitplanPunkt[]
+  kommentarAnzahl: Map<string, number>
+}
+
+async function ladeAlles(): Promise<Daten> {
+  const [v, a, p, g, t, o, h, e, z, k] = await Promise.all([
+    supabase
+      .from('veranstaltungen')
+      .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht')
+      .order('datum'),
+    supabase.from('aufgaben').select('id, veranstaltung_id, titel, beschreibung, person_id, gemeinde_id, faellig_am, erledigt_am').order('faellig_am'),
+    supabase.from('personen').select('id, name, entfernt_am, ist_technik').order('name'),
+    supabase.from('gemeinden').select('id, name'),
+    supabase.from('technik_anfragen').select('veranstaltung_id, status, zustaendig_id'),
+    supabase.from('technik_vor_ort').select('veranstaltung_id, person_id'),
+    supabase.from('helfende').select('veranstaltung_id, person_id'),
+    supabase.from('veranstaltung_eingeladene').select('veranstaltung_id, person_id'),
+    supabase.from('zeitplan_punkte').select('id, veranstaltung_id, uhrzeit, was').order('uhrzeit'),
+    supabase.from('kommentare').select('aufgabe_id'),
+  ])
+  const fehler = [v, a, p, g, t, o, h, e, z, k].find((x) => x.error)
+  if (fehler?.error) throw fehler.error
+
+  const paare = (rows: { veranstaltung_id: string; person_id: string }[] | null) =>
+    (rows ?? []).map((r) => ({ veranstaltungId: r.veranstaltung_id, personId: r.person_id }))
+  const kommentarAnzahl = new Map<string, number>()
+  for (const r of k.data ?? []) kommentarAnzahl.set(r.aufgabe_id, (kommentarAnzahl.get(r.aufgabe_id) ?? 0) + 1)
+
+  return {
+    veranstaltungen: (v.data ?? []).map((r) => ({
+      id: r.id,
+      titel: r.titel,
+      datum: r.datum,
+      art: r.art,
+      vorlageId: r.vorlage_id,
+      ort: r.ort,
+      sichtbarkeit: r.sichtbarkeit,
+      leitungId: r.leitung_id,
+      erstelltVon: r.erstellt_von,
+      konzeptId: r.konzept_id,
+      anfrageVon: r.anfrage_von,
+      anfrageNotiz: r.anfrage_notiz,
+      helfendeGesucht: r.helfende_gesucht,
+    })),
+    aufgaben: (a.data ?? []).map((r) => ({
+      id: r.id,
+      veranstaltungId: r.veranstaltung_id,
+      titel: r.titel,
+      beschreibung: r.beschreibung,
+      personId: r.person_id,
+      gemeindeId: r.gemeinde_id,
+      faelligAm: r.faellig_am,
+      erledigtAm: r.erledigt_am,
+    })),
+    personen: new Map((p.data ?? []).map((r) => [r.id, { id: r.id, name: r.name, entfernt: !!r.entfernt_am, istTechnik: r.ist_technik }])),
+    gemeinden: new Map((g.data ?? []).map((r) => [r.id, r.name])),
+    technik: new Map((t.data ?? []).map((r) => [r.veranstaltung_id, { status: r.status, zustaendigId: r.zustaendig_id }])),
+    vorOrt: paare(o.data),
+    helfende: paare(h.data),
+    eingeladene: paare(e.data),
+    zeitplan: (z.data ?? []).map((r) => ({ id: r.id, veranstaltungId: r.veranstaltung_id, uhrzeit: String(r.uhrzeit).slice(0, 5), was: r.was })),
+    kommentarAnzahl,
+  }
+}
+
+/**
+ * Lädt alle sichtbaren Daten. Lädt automatisch neu, wenn die App wieder in den Vordergrund kommt
+ * (z. B. nach dem Wechsel aus WhatsApp), damit man nicht auf alten Ständen arbeitet.
+ */
+export function useDaten() {
+  const [daten, setDaten] = useState<Daten | null>(null)
+  const [fehler, setFehler] = useState(false)
+
+  const laden = useCallback(async () => {
+    try {
+      setDaten(await ladeAlles())
+      setFehler(false)
+    } catch {
+      setFehler(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    void laden()
+    const sichtbar = () => {
+      if (document.visibilityState === 'visible') void laden()
+    }
+    document.addEventListener('visibilitychange', sichtbar)
+    return () => document.removeEventListener('visibilitychange', sichtbar)
+  }, [laden])
+
+  return { daten, fehler, laden }
+}
+
+export async function ladeVorlagen(): Promise<Vorlage[]> {
+  const { data } = await supabase
+    .from('vorlagen')
+    .select('id, name, standard_zeitplan, vorlage_aufgaben(titel, tage_relativ, reihenfolge)')
+    .order('reihenfolge')
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    zeitplan: Array.isArray(r.standard_zeitplan) ? r.standard_zeitplan.length : 0,
+    aufgaben: ((r.vorlage_aufgaben ?? []) as { titel: string; tage_relativ: number; reihenfolge: number }[])
+      .sort((x, y) => x.reihenfolge - y.reihenfolge)
+      .map((x) => ({ titel: x.titel, tage: x.tage_relativ })),
+  }))
+}
+
+// ---------------------------------------------------------------------------
+// Rechte (genau wie in der Datenbank; die Datenbank prüft trotzdem jedes Mal selbst)
+// ---------------------------------------------------------------------------
+
+export type IchKurz = { id: string; istLeitung: boolean; istTechnik: boolean }
+
+/** Leitung oder Veranstaltungsleitung: Aufgaben verteilen, Zeitplan, Datum, Sichtbarkeit … */
+export const darfVerwalten = (v: Veranstaltung, ich: IchKurz) => ich.istLeitung || v.leitungId === ich.id
+
+// ---------------------------------------------------------------------------
+// Datum (immer als Kalendertag, ohne Zeitzonen-Überraschungen)
+// ---------------------------------------------------------------------------
+
+const tag = (iso: string) => new Date(iso.slice(0, 10) + 'T12:00:00')
+export const isoVon = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+export const heute = () => isoVon(new Date())
+export const plusTage = (iso: string, n: number) => {
+  const d = tag(iso)
+  d.setDate(d.getDate() + n)
+  return isoVon(d)
+}
+/** Tage bis zum Datum (negativ = vorbei) */
+export const tageBis = (iso: string) => Math.round((tag(iso).getTime() - tag(heute()).getTime()) / 864e5)
+
+/** „Sa., 20. Dez.“ */
+export const datumKurz = (iso: string) => tag(iso).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })
+/** „Samstag, 20. Dezember“ */
+export const datumLang = (iso: string) => tag(iso).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
+/** „20. Dez. 2026“ */
+export const datumMitJahr = (iso: string) => tag(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
+export const tagUndMonat = (iso: string) => {
+  const d = tag(iso)
+  return { tag: d.getDate(), monat: d.toLocaleDateString('de-DE', { month: 'short' }) }
+}
+
+/** „heute“, „morgen“, „in 12 Tagen“, „vorbei“ */
+export const abstandText = (iso: string) => {
+  const d = tageBis(iso)
+  return d < 0 ? 'vorbei' : d === 0 ? 'heute' : d === 1 ? 'morgen' : `in ${d} Tagen`
+}
+
+/** Text zur Deadline einer Aufgabe */
+export const faelligText = (iso: string) => {
+  const d = tageBis(iso)
+  if (d < 0) return d === -1 ? 'seit gestern überfällig' : `${-d} Tage überfällig`
+  if (d === 0) return 'heute fällig'
+  if (d === 1) return 'morgen fällig'
+  return d > 7 ? datumKurz(iso) : `in ${d} Tagen`
+}
+export const faelligFarbe = (iso: string) => {
+  const d = tageBis(iso)
+  return d < 0 ? 'red' : d <= 3 ? 'org' : ''
+}
+
+export const SICHTBARKEIT: Record<Sichtbarkeit, string> = {
+  alle: 'Alle in der JuKi',
+  technik: 'Nur Technik',
+  eingeladene: 'Nur Eingeladene',
+}
+export const TECHNIK_STATUS: Record<TechnikStatus, [string, string]> = {
+  angefragt: ['org', 'Technik angefragt'],
+  angenommen: ['acc', 'Technik angenommen'],
+  geplant: ['grn', 'Technik geplant'],
+  abgelehnt: ['red', 'Technik abgelehnt'],
+}
+
+/** Fehlermeldung der Datenbank in verständliches Deutsch */
+export function fehlerText(error: { code?: string; message?: string } | null): string {
+  if (!error) return ''
+  // Eigene Meldungen der Datenbank-Regeln sind schon deutsch
+  if ((error.code === 'P0001' || error.code === '42501') && error.message && !error.message.startsWith('new row')) return error.message
+  if (error.code === '42501') return 'Das darfst du hier leider nicht.'
+  return 'Das hat nicht geklappt. Bitte nochmal versuchen.'
+}

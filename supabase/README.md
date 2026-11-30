@@ -22,7 +22,8 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_rechte_regeln.sql` | Wer darf was sehen und ändern + Schutz-Regeln (Etappe 2b) |
 | `tests/rechte.sql` | Automatische Tests der Rechte-Regeln (laufen bei jedem Pull Request) |
 | `seed.sql` | Erfundene Testdaten wie im Prototyp – **nur für juki-test** |
-| `migrations/…_login_leute.sql` | Einladungsstatus für die Leute-Seite (Etappe 3a) |
+| `migrations/…_login_leute.sql` | Einladungsstatus für die Mitglieder-Seite (Etappe 3a) |
+| `migrations/…_veranstaltungen.sql` | Anlegen mit Vorlage (Aufgaben + Zeitplan in einem Schritt), Datum verschieben mit Deadlines (Etappe 4a) |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
@@ -51,10 +52,13 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 - „Helfende gesucht“: nicht mehr Eintragungen als gebraucht.
 - Gesperrte Gemeinden sehen nichts mehr; ausgeladene Gemeinden verlieren ihre offenen Aufgaben.
 - Wer etwas anlegt oder kommentiert, steht automatisch als Urheber:in drin und kann das nicht fälschen.
+- Anlegen mit Vorlage (`veranstaltung_anlegen`): Aufgaben aus der Vorlage entstehen mit, auch wenn eine andere Person
+  die Leitung übernimmt. Deadlines, die schon vorbei wären, landen auf heute. „Nur Technik“ nur für Technik/Leitung.
+- Datum verschieben (`veranstaltung_verschieben`): nur Leitung und Veranstaltungsleitung; offene Deadlines wandern mit.
 
 ## Login & Leute (Etappe 3a)
 - Anmeldung nur per **6-stelligem Code** aus der Mail (Vorlage `templates/code.html`), kein Passwort.
-- Eingeladen wird in der App unter **Leute** (nur Leitung). Die Server-Funktion `functions/leute` legt dabei das
+- Eingeladen wird in der App unter **Mitglieder** (nur Leitung; bis 30.11. hieß die Seite „Leute“). Die Server-Funktion `functions/leute` legt dabei das
   Anmelde-Konto an und schickt die Einladungsmail (`templates/einladung.html`). Entfernen sperrt das Konto.
 - Mail-Vorlagen und Anmelde-Einstellungen trägt der Ablauf nach dem Merge selbst ein (`scripts/auth-einstellungen.mjs`).
   Das Mail-Passwort (SMTP) trägt nur der Owner im Dashboard ein: Authentication → Emails → SMTP Settings.

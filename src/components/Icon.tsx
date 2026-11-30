@@ -29,6 +29,14 @@ const pfade = {
   ),
   back: <path d="M15 5l-7 7 7 7" />,
   chev: <path d="M9 5l7 7-7 7" />,
+  check: <path d="M5 12l5 5 9-10" />,
+  hand: <path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5A5.5 5.5 0 0 1 5 16l-1.5-3a1.5 1.5 0 0 1 2.6-1.5L8 14" />,
+  bell: (
+    <>
+      <path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z" />
+      <path d="M10 20a2 2 0 0 0 4 0" />
+    </>
+  ),
 } as const
 
 export type IconName = keyof typeof pfade

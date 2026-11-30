@@ -26,7 +26,7 @@ export function Profil() {
           </div>
         </div>
         <p className="meta" style={{ display: 'block', margin: '8px 4px' }}>
-          Name oder Adresse falsch? Sag der Leitung Bescheid, sie kann beides unter „Leute“ ändern.
+          Name oder Adresse falsch? Sag der Leitung Bescheid, sie kann beides unter „Mitglieder“ ändern.
         </p>
 
         <h3>Anmeldung</h3>

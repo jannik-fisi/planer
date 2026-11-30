@@ -32,7 +32,7 @@ async function aufruf(aktion: string, daten: Record<string, unknown>): Promise<{
   return { ok: true, meldung: String((data as { meldung?: string })?.meldung ?? 'Erledigt.') }
 }
 
-export function Leute() {
+export function Mitglieder() {
   const { ich, neuLaden } = useAnmeldung()
   const [leute, setLeute] = useState<Person[] | null>(null)
   const [ladeFehler, setLadeFehler] = useState(false)
@@ -106,7 +106,7 @@ export function Leute() {
   if (!ich?.istLeitung) {
     return (
       <>
-        <Kopf titel="Leute" />
+        <Kopf titel="Mitglieder" />
         <main className="main">
           <div className="card empty">Diese Seite ist nur für die Leitung.</div>
         </main>
@@ -159,7 +159,7 @@ export function Leute() {
 
   return (
     <>
-      <Kopf titel="Leute" sub={leute ? `${dabei.length} dabei · ${offen.length} ${offen.length === 1 ? 'Einladung' : 'Einladungen'} offen` : 'Wird geladen …'} />
+      <Kopf titel="Mitglieder" sub={leute ? `${dabei.length} dabei · ${offen.length} ${offen.length === 1 ? 'Einladung' : 'Einladungen'} offen` : 'Wird geladen …'} />
       <main className="main">
         <button className="btn wide" style={{ marginTop: 0 }} onClick={() => setSheet(true)}>
           + Person einladen

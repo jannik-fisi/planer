@@ -434,6 +434,80 @@ select test.pruefe(test.anzahl('select * from public.veranstaltungen') = 0, 'Gem
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Etappe 4a: Anlegen mit Vorlage, Datum verschieben
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Anlegen mit Vorlage'
+reset role;
+insert into public.vorlagen (id, name, standard_zeitplan) values
+  ('e6000000-0000-4000-8000-000000000001', 'T: Vorlage', '[{"zeit":"15:00","was":"Aufbau"},{"zeit":"18:00","was":"Beginn"}]');
+insert into public.vorlage_aufgaben (vorlage_id, titel, tage_relativ, reihenfolge) values
+  ('e6000000-0000-4000-8000-000000000001', 'T: Lange vorher', -400, 1),
+  ('e6000000-0000-4000-8000-000000000001', 'T: Eine Woche vorher', -7, 2);
+create table test.merk (name text primary key, id uuid);
+grant select, insert on test.merk to authenticated;
+
+select test.als('Mia');
+select test.erlaubt($$insert into test.merk select 'mia-neu', public.veranstaltung_anlegen(
+    'T: Mit Vorlage', current_date + 60, 'e6000000-0000-4000-8000-000000000001', '', 'alle',
+    'e1000000-0000-4000-8000-000000000006', '{}')$$,
+  'Mitglied legt eine Veranstaltung mit Vorlage an und gibt Noah die Leitung');
+reset role;
+select test.pruefe((select count(*) from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'mia-neu') = 2,
+  'Aufgaben aus der Vorlage werden mit angelegt, obwohl jemand anderes leitet');
+select test.pruefe((select a.faellig_am from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'mia-neu' and a.titel = 'T: Eine Woche vorher') = current_date + 53,
+  'Deadline mit Abstand zur Veranstaltung (7 Tage vorher)');
+select test.pruefe((select a.faellig_am from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'mia-neu' and a.titel = 'T: Lange vorher') = current_date,
+  'Deadlines, die schon vorbei wären, landen auf heute');
+select test.pruefe((select count(*) from public.zeitplan_punkte z join test.merk m on m.id = z.veranstaltung_id
+                    where m.name = 'mia-neu') = 2
+               and (select v.ort from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'mia-neu') = 'Pauluskirche'
+               and (select v.erstellt_von from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'mia-neu')
+                   = 'e1000000-0000-4000-8000-000000000004',
+  'Zeitplan aus der Vorlage, Ort Pauluskirche als Standard, Mia als Anlegende eingetragen');
+
+select test.als('Mia');
+select test.verboten($$select public.veranstaltung_anlegen('T: Geheim', current_date + 60, null, null, 'technik', null, '{}')$$,
+  'Mitglied ohne Technik-Rolle kann „Nur Technik“ nicht wählen');
+select test.verboten($$select public.veranstaltung_anlegen('T: Entfernt', current_date + 60, null, null, 'alle',
+    'e1000000-0000-4000-8000-000000000007', '{}')$$,
+  'Entfernte Person kann nicht Leitung werden');
+select test.erlaubt($$insert into test.merk select 'mia-eingeladen', public.veranstaltung_anlegen(
+    'T: Kleine Runde', current_date + 61, null, 'Jugendraum', 'eingeladene', null,
+    '{e1000000-0000-4000-8000-000000000006}')$$,
+  'Mitglied legt eine Veranstaltung „Nur Eingeladene“ an');
+select test.pruefe(test.anzahl($$select * from public.veranstaltung_eingeladene e join test.merk m on m.id = e.veranstaltung_id
+    where m.name = 'mia-eingeladen'$$) = 2,
+  'Eingeladen sind die Ausgewählten und wer anlegt');
+select test.verboten($$select public.veranstaltung_verschieben(id, current_date + 70, true) from test.merk where name = 'mia-neu'$$,
+  'Wer nur angelegt hat (Leitung abgegeben), verschiebt das Datum nicht');
+reset role;
+
+select test.als('Noah');
+select test.erlaubt($$select public.veranstaltung_verschieben(id, current_date + 70, true) from test.merk where name = 'mia-neu'$$,
+  'Veranstaltungsleitung verschiebt das Datum');
+reset role;
+select test.pruefe((select a.faellig_am from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'mia-neu' and a.titel = 'T: Eine Woche vorher') = current_date + 63,
+  'Offene Deadlines wandern beim Verschieben mit');
+
+select test.als('Fremd');
+select test.verboten($$select public.veranstaltung_anlegen('T: Fremd', current_date + 60, null, null, 'alle', null, '{}')$$,
+  'Fremdes Konto kann keine Veranstaltung anlegen');
+reset role;
+select test.als('Nord');
+select test.verboten($$select public.veranstaltung_anlegen('T: Gast', current_date + 60, null, null, 'alle', null, '{}')$$,
+  'Gast kann keine Veranstaltung anlegen');
+reset role;
+select test.als('niemand');
+select test.verboten($$select public.veranstaltung_anlegen('T: Anonym', current_date + 60, null, null, 'alle', null, '{}')$$,
+  'Ohne Anmeldung kann niemand anlegen');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo
