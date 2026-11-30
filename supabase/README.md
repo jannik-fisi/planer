@@ -28,6 +28,8 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_anfrage_eintragen.sql` | „Anfrage von außen eintragen“: Veranstaltung + Technik-Anfrage und/oder Helfende + Ansprechperson in einem Schritt (Etappe 5a) |
 | `migrations/…_fotos_speicher.sql` | Privater Foto-Speicher „fotos“ (Ordner `defekte/`: Technik + Leitung sehen und laden hoch, Leitung löscht) (Etappe 5b-1) |
 | `migrations/…_geraete_leihgaben.sql` | Unterschriften der Leih-Protokolle (Ordner `protokolle/`, nur PNG, Technik + Leitung), „Nochmal aufführen“ fragt die Technik vom letzten Mal neu an (Etappe 5b-2) |
+| `migrations/…_erinnerungen.sql` | Erinnerungen per Web-Push: angemeldete Geräte (`push_abos`, jede Person nur die eigenen), „schon verschickt“, Server-Schlüssel (Etappe 7a) |
+| `functions/erinnerungen/` | Server-Funktion: Schlüssel für die App, „Erinnerung testen“, täglicher Lauf (Erinnerungen, Überfällig, kein Techniker, Aufräumen) |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 

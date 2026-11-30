@@ -218,6 +218,42 @@ await admin.from('personen').update({ ist_leitung: false }).neq('id', leitungPer
 const letzte = await leitung.c.from('personen').update({ ist_leitung: false }).eq('id', leitungPerson.data.id)
 pruefe(/mindestens eine Leitung/.test(letzte.error?.message ?? ''), 'Die letzte Leitung kann ihre Rolle nicht abgeben', letzte.error?.message)
 
+console.log('— Erinnerungen (Server-Funktion „erinnerungen“)')
+async function erinnerungen(kopf, body) {
+  const r = await fetch(`${API}/functions/v1/erinnerungen`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...kopf },
+    body: JSON.stringify(body),
+  })
+  return { status: r.status, body: await r.json().catch(() => ({})) }
+}
+const alsLeitung = { apikey: OEFFENTLICH, Authorization: `Bearer ${leitung.sitzung.access_token}` }
+const sch = await erinnerungen(alsLeitung, { aktion: 'schluessel' })
+pruefe(sch.status === 200 && /^[A-Za-z0-9_-]{80,90}$/.test(sch.body.schluessel ?? ''), 'App bekommt den öffentlichen Schlüssel zum Einschalten', JSON.stringify(sch.body))
+const sch2 = await erinnerungen(alsLeitung, { aktion: 'schluessel' })
+pruefe(sch2.body.schluessel === sch.body.schluessel, 'Der Schlüssel wird nur einmal erzeugt und bleibt gleich')
+const ohneGeraet = await erinnerungen(alsLeitung, { aktion: 'test' })
+pruefe(ohneGeraet.status === 409, '„Erinnerung testen“ ohne eingeschaltetes Gerät gibt einen verständlichen Hinweis', JSON.stringify(ohneGeraet.body))
+const anon = await erinnerungen({ apikey: OEFFENTLICH }, { aktion: 'schluessel' })
+pruefe(anon.status === 401, 'Ohne Anmeldung gibt es keinen Schlüssel', `Status ${anon.status}`)
+const fremdJob = await erinnerungen({ apikey: OEFFENTLICH, Authorization: `Bearer ${leitung.sitzung.access_token}` }, { aktion: 'taeglich' })
+pruefe(fremdJob.status === 401, 'Den täglichen Lauf startet nur der Server (nicht die App)', `Status ${fremdJob.status}`)
+const abo = await leitung.c.rpc('push_abo_speichern', { p_endpoint: 'https://push.example.invalid/e2e', p_p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', p_auth: 'tBHItJI5svbpez7KI4CCXg', p_geraet: 'E2E' })
+pruefe(!abo.error, 'Leitung schaltet Erinnerungen auf einem Gerät ein', abo.error?.message)
+const unzustellbar = await erinnerungen(alsLeitung, { aktion: 'test' })
+pruefe(unzustellbar.status === 502, 'Nicht erreichbares Gerät führt zu einer klaren Meldung statt Absturz', JSON.stringify(unzustellbar.body))
+// Eine Aufgabe für die Leitung, heute fällig
+const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
+const va = await admin.from('veranstaltungen').insert({ titel: 'E2E Erinnerung', datum: heute, leitung_id: leitungPerson.data.id, erstellt_von: leitungPerson.data.id }).select('id').single()
+const auf = await admin.from('aufgaben').insert({ veranstaltung_id: va.data?.id, titel: 'E2E heute fällig', person_id: leitungPerson.data.id, faellig_am: heute }).select('id').single()
+pruefe(!va.error && !auf.error, 'Testaufgabe (heute fällig) angelegt', va.error?.message ?? auf.error?.message)
+const lauf1 = await erinnerungen({ apikey: GEHEIM }, { aktion: 'taeglich' })
+pruefe(lauf1.status === 200 && lauf1.body.heute >= 1, 'Täglicher Lauf findet die heute fällige Aufgabe', JSON.stringify(lauf1.body))
+const lauf2 = await erinnerungen({ apikey: GEHEIM }, { aktion: 'taeglich' })
+pruefe(lauf2.status === 200 && lauf2.body.heute === 0, 'Ein zweiter Lauf am selben Tag schickt nichts doppelt', JSON.stringify(lauf2.body))
+const gemerkt = await admin.from('erinnerungen_gesendet').select('art').eq('bezug', auf.data?.id)
+pruefe((gemerkt.data ?? []).some((x) => x.art === 'heute'), 'Verschickte Erinnerung ist vermerkt')
+
 console.log('— Abmelden')
 await leitung.c.auth.signOut({ scope: 'global' })
 const danach = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Y', email: 'y@e2e.invalid' })

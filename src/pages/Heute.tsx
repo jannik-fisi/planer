@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Kopf, KommtNoch } from '../components/Layout'
+import { Kopf } from '../components/Layout'
 import { Icon, type IconName } from '../components/Icon'
 import { useMeldung } from '../components/Bausteine'
 import { AufgabeSheet, AufgabeZeile, personName, type Ergebnis } from '../components/Veranstaltung'
 import { technikHinweise } from '../components/Technik'
+import { ErinnerungenKarte } from '../components/Erinnerungen'
 import { supabase } from '../lib/supabase'
 import { useAnmeldung } from '../lib/anmeldung'
 import { datumKurz, heute, tageBis, useDaten, type Daten, type IchKurz } from '../lib/daten'
@@ -108,6 +109,7 @@ export function Heute() {
         sub={daten ? (anzahl ? `${anzahl} offene ${anzahl === 1 ? 'Aufgabe' : 'Aufgaben'} für dich` : 'Gerade nichts offen für dich') : 'Schön, dass du da bist'}
       />
       <main className="main">
+        <ErinnerungenKarte meldung={zeigeMeldung} />
         {fehler && (
           <div className="card note" role="alert">
             <b>Konnte nicht geladen werden.</b>
@@ -161,8 +163,6 @@ export function Heute() {
             </div>
           ))}
 
-        <h3>Bald hier</h3>
-        <KommtNoch etappe={7} was="„Erinnerung testen“ und laute Erinnerungen aufs Handy, 3 Tage vor der Deadline und am Fälligkeitstag." />
       </main>
       {daten && (
         <AufgabeSheet
