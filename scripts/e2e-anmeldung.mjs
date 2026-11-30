@@ -86,6 +86,7 @@ async function leute(sitzung, body) {
 
 const LEITUNG = 'leitung@e2e.invalid'
 const LENA = 'lena@e2e.invalid'
+const LENA_NEU = 'lena.neu@e2e.invalid'
 const NOAH = 'noah@e2e.invalid'
 
 // ---------------------------------------------------------------------------
@@ -168,6 +169,22 @@ const lenaLaedt = await leute(lena.sitzung, { aktion: 'einladen', name: 'Hack', 
 pruefe(lenaLaedt.status === 403, 'Ein Mitglied kann niemanden einladen', `Status ${lenaLaedt.status}`)
 pruefe((await mails('hack@e2e.invalid')).length === 0, 'Dabei geht auch keine Mail raus')
 
+console.log('— Name und Adresse ändern')
+const aend = await leute(leitung.sitzung, { aktion: 'aendern', person_id: ein.body.person_id, name: 'Lena B.', email: LENA_NEU })
+pruefe(aend.status === 200, 'Leitung ändert Lenas Namen und E-Mail-Adresse', JSON.stringify(aend.body))
+const lenaAlt = await anmelden(LENA)
+pruefe(!lenaAlt.sitzung, 'Mit der alten Adresse kommt Lena nicht mehr rein')
+const lenaNeueAdresse = await anmelden(LENA_NEU)
+pruefe(!!lenaNeueAdresse.sitzung, 'Mit der neuen Adresse meldet sich Lena an', lenaNeueAdresse.fehler)
+const nameNeu = await lenaNeueAdresse.c.from('personen').select('name').eq('auth_user_id', lenaNeueAdresse.sitzung?.user.id ?? '').maybeSingle()
+pruefe(nameNeu.data?.name === 'Lena B.', 'Der neue Name ist gespeichert')
+const lenaAlteSitzung = await lena.c.from('personen').select('id')
+pruefe((lenaAlteSitzung.data ?? []).length > 0, 'Auf dem schon angemeldeten Gerät bleibt Lena angemeldet')
+const belegt = await leute(leitung.sitzung, { aktion: 'aendern', person_id: ein.body.person_id, name: 'Lena B.', email: LEITUNG })
+pruefe(belegt.status === 409, 'Eine Adresse, die schon jemand anderes hat, wird abgelehnt', JSON.stringify(belegt.body))
+const lenaAendert = await leute(lena.sitzung, { aktion: 'aendern', person_id: leitungPerson.data.id, name: 'Hack', email: 'hack@e2e.invalid' })
+pruefe(lenaAendert.status === 403, 'Ein Mitglied kann niemanden umbenennen', `Status ${lenaAendert.status}`)
+
 console.log('— Erneut senden und zurückziehen')
 const noah = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Noah', email: NOAH, ist_technik: true })
 pruefe(noah.status === 200, 'Leitung lädt Noah (Technik) ein', JSON.stringify(noah.body))
@@ -190,7 +207,7 @@ const weg = await leute(leitung.sitzung, { aktion: 'entfernen', person_id: ein.b
 pruefe(weg.status === 200, 'Leitung entfernt Lena', JSON.stringify(weg.body))
 const lenaSieht = await lena.c.from('personen').select('id')
 pruefe((lenaSieht.data ?? []).length === 0, 'Lena sieht sofort nichts mehr, obwohl sie noch angemeldet ist')
-const lenaNeu = await anmelden(LENA)
+const lenaNeu = await anmelden(LENA_NEU)
 pruefe(!lenaNeu.sitzung, 'Lena kann sich nicht neu anmelden (Konto gesperrt)')
 const lenaVerlaengern = await lena.c.auth.refreshSession()
 pruefe(!lenaVerlaengern.data.session, 'Lenas Anmeldung lässt sich nicht verlängern')

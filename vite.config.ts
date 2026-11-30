@@ -53,7 +53,7 @@ export default defineConfig({
     VitePWA({
       // Neue Version wird nicht still eingespielt, sondern per Hinweis angeboten
       registerType: 'prompt',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'logo.png', 'logo-marke.png'],
       manifest: {
         name: 'JuKi Planer',
         short_name: 'JuKi Planer',
@@ -63,8 +63,8 @@ export default defineConfig({
         scope: base,
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#f7f5f2',
-        theme_color: '#1d1724',
+        background_color: '#f4f8fa',
+        theme_color: '#0e2f44',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

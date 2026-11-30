@@ -159,7 +159,7 @@ async function einladen({ admin, ichId }: Kontext, b: Record<string, unknown>) {
   const email = text(b.email, 'eine E-Mail-Adresse', 200).toLowerCase()
   if (!EMAIL.test(email)) throw new Hinweis(400, 'Die E-Mail-Adresse sieht nicht richtig aus.')
 
-  const { count } = await admin.from('personen_emails').select('person_id', { count: 'exact', head: true }).ilike('email', email)
+  const { count } = await admin.from('personen_emails').select('person_id', { count: 'exact', head: true }).eq('email', email)
   if (count) throw new Hinweis(409, 'Diese E-Mail-Adresse ist schon eingetragen.')
 
   const authId = await kontoEinladen(admin, email, name)
@@ -221,8 +221,45 @@ async function entfernen({ admin, nutzer }: Kontext, b: Record<string, unknown>)
   return { meldung: `${p.name} wurde entfernt. Offene Aufgaben sind wieder frei.` }
 }
 
+async function aendern({ admin, nutzer }: Kontext, b: Record<string, unknown>) {
+  const p = await ladePerson(admin, b.person_id)
+  if (p.entfernt_am) throw new Hinweis(409, `${p.name} wurde entfernt.`)
+  const name = text(b.name, 'einen Namen', 60)
+  const email = text(b.email, 'eine E-Mail-Adresse', 200).toLowerCase()
+  if (!EMAIL.test(email)) throw new Hinweis(400, 'Die E-Mail-Adresse sieht nicht richtig aus.')
+
+  const alteMail = p.email?.toLowerCase() ?? null
+  if (email !== alteMail) {
+    const { count } = await admin.from('personen_emails').select('person_id', { count: 'exact', head: true }).eq('email', email).neq('person_id', p.id)
+    if (count) throw new Hinweis(409, 'Diese E-Mail-Adresse ist schon bei jemand anderem eingetragen.')
+    // Erst in der Datenbank, dann beim Anmelde-Konto; klappt das Konto nicht, alte Adresse zurück
+    const neu = await admin.from('personen_emails').upsert({ person_id: p.id, email })
+    if (neu.error) dbFehler(neu.error, 'Die E-Mail-Adresse konnte nicht gespeichert werden.')
+    if (p.auth_user_id) {
+      const { error } = await admin.auth.admin.updateUserById(p.auth_user_id, { email, email_confirm: true })
+      if (error) {
+        if (alteMail) await admin.from('personen_emails').update({ email: alteMail }).eq('person_id', p.id)
+        console.error('leute: E-Mail im Anmelde-Konto nicht geändert', error)
+        throw new Hinweis(/already|registered|exists/i.test(error.message) ? 409 : 500,
+          /already|registered|exists/i.test(error.message)
+            ? 'Mit dieser Adresse gibt es schon ein Anmelde-Konto.'
+            : 'Die E-Mail-Adresse konnte nicht geändert werden.')
+      }
+    }
+  }
+  if (name !== p.name) {
+    // Über die Verbindung der Leitung, damit die Rechte-Regeln greifen
+    const { error } = await nutzer.from('personen').update({ name }).eq('id', p.id)
+    if (error) dbFehler(error, 'Der Name konnte nicht gespeichert werden.')
+  }
+  return {
+    meldung: email !== alteMail ? `Gespeichert. ${name} meldet sich ab jetzt mit ${email} an.` : 'Gespeichert.',
+  }
+}
+
 const aktionen: Record<string, (k: Kontext, b: Record<string, unknown>) => Promise<Record<string, unknown>>> = {
   einladen,
+  aendern,
   erneut_senden: erneutSenden,
   zurueckziehen,
   entfernen,
