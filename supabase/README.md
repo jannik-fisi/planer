@@ -25,6 +25,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_login_leute.sql` | Einladungsstatus für die Mitglieder-Seite (Etappe 3a) |
 | `migrations/…_veranstaltungen.sql` | Anlegen mit Vorlage (Aufgaben + Zeitplan in einem Schritt), Datum verschieben mit Deadlines (Etappe 4a) |
 | `migrations/…_nochmal_auffuehren.sql` | „Nochmal aufführen“: neue Aufführung desselben Konzepts mit Zeitplan, Aufgaben und Datei-Links (Etappe 4b) |
+| `migrations/…_anfrage_eintragen.sql` | „Anfrage von außen eintragen“: Veranstaltung + Technik-Anfrage und/oder Helfende + Ansprechperson in einem Schritt (Etappe 5a) |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
@@ -59,6 +60,8 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 - Nochmal aufführen (`veranstaltung_nochmal`): wer die alte Veranstaltung sehen darf, legt eine neue Aufführung an und
   leitet sie. Gibt es noch kein Konzept, entsteht eins mit dem Namen der alten Veranstaltung. Aufgaben ohne Personen,
   Deadlines im selben Abstand (nie vor heute). Nachbesprechung schreibt nur die Veranstaltungsleitung bzw. Leitung.
+- Anfrage eintragen (`anfrage_eintragen`): jede Person; sie leitet die Anfrage. Nur Technik → „Nur Technik“, mit Helfenden →
+  „Alle in der JuKi“. Kontaktdaten der Ansprechperson sehen nur Technik, Leitung, wer eingetragen hat und die Veranstaltungsleitung.
 - Dateien sind nur Links mit `https://`. Am Konzept hängende Links sieht man in allen Aufführungen.
 
 ## Login & Leute (Etappe 3a)

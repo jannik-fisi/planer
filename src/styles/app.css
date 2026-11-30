@@ -236,3 +236,13 @@ a.tbtn { text-decoration: none; }
 button.row.hint { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; color: inherit; font: inherit; }
 button.row.hint:last-child { border-bottom: 0; }
 .konzept-zeile { padding: 10px 0 0 !important; border-top: 1px solid var(--line) !important; margin-top: 10px; }
+
+/* Etappe 5a: Technik-Ablauf */
+.steps { display: flex; align-items: center; gap: 6px; margin: 10px 0 4px; font-size: 13px; }
+.steps span { display: flex; align-items: center; gap: 5px; color: var(--mut); white-space: nowrap; }
+.steps span::before { content: ''; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+.steps span.on { color: var(--grn); font-weight: 700; }
+.steps span.on::before { background: currentColor; }
+.steps em { flex: 1; height: 2px; background: var(--line); min-width: 8px; }
+.steps span[style*='contents']::before { display: none; }
+.act2 + .hinweis-text, .act2 { margin-bottom: 12px; }

@@ -579,6 +579,63 @@ select test.verboten($$select public.veranstaltung_nochmal('e3000000-0000-4000-8
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Etappe 5a: Anfrage eintragen
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Anfrage eintragen'
+select test.als('Mia');
+select test.erlaubt($$insert into test.merk select 'anfrage-technik', public.anfrage_eintragen(
+    'T: Konfi-Abschluss', 'Gemeinde Süd, per WhatsApp', current_date + 45, 'Kirche Süd', 'Ton und Licht für den Altarraum',
+    true, null, 'Frau Beispiel', '0170 0000000', 'beispiel@test.invalid')$$,
+  'Mitglied trägt eine Technik-Anfrage von außen ein');
+select test.erlaubt($$insert into test.merk select 'anfrage-helfende', public.anfrage_eintragen(
+    '', 'Gemeinde Ost', current_date + 46, '', 'Kaffee ausschenken', false, 3, null, null, null)$$,
+  'Mitglied trägt eine Helfenden-Anfrage ein (ohne Ansprechperson)');
+select test.verboten($$select public.anfrage_eintragen('T: Nichts', 'X', current_date + 45, '', 'Etwas', false, null)$$,
+  'Ohne Technik und ohne Helfende wird nichts eingetragen');
+select test.verboten($$select public.anfrage_eintragen('T: Mail', 'X', current_date + 45, '', 'Etwas', true, null, null, null, 'kaputt')$$,
+  'Falsche E-Mail-Adresse der Ansprechperson wird abgelehnt');
+select test.pruefe(test.anzahl($$select * from public.ansprechpersonen a join test.merk m on m.id = a.veranstaltung_id
+    where m.name = 'anfrage-technik'$$) = 1,
+  'Wer einträgt, sieht die Ansprechperson');
+reset role;
+select test.pruefe((select v.sichtbarkeit || '/' || v.art || '/' || t.status from public.veranstaltungen v
+                    join test.merk m on m.id = v.id join public.technik_anfragen t on t.veranstaltung_id = v.id
+                    where m.name = 'anfrage-technik') = 'technik/anfrage/angefragt',
+  'Technik-Anfrage ist „Nur Technik“ und steht auf „angefragt“');
+select test.pruefe((select v.titel || '/' || v.sichtbarkeit || '/' || v.helfende_gesucht from public.veranstaltungen v
+                    join test.merk m on m.id = v.id where m.name = 'anfrage-helfende') = 'Anfrage: Gemeinde Ost/alle/3'
+               and not exists (select 1 from public.technik_anfragen t join test.merk m on m.id = t.veranstaltung_id where m.name = 'anfrage-helfende'),
+  'Helfenden-Anfrage ist für alle sichtbar, ohne Technik; ohne Namen heißt sie „Anfrage: …“');
+select test.als('Tim');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'anfrage-technik'$$) = 1
+               and test.anzahl($$select * from public.ansprechpersonen a join test.merk m on m.id = a.veranstaltung_id where m.name = 'anfrage-technik'$$) = 1,
+  'Technik sieht die neue Anfrage samt Ansprechperson');
+select test.erlaubt($$update public.technik_anfragen t set status = 'angenommen', zustaendig_id = privat.ich()
+    from test.merk m where m.name = 'anfrage-technik' and t.veranstaltung_id = m.id$$,
+  'Technik nimmt die eingetragene Anfrage an');
+reset role;
+select test.als('Noah');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'anfrage-technik'$$) = 0
+               and test.anzahl($$select * from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'anfrage-helfende'$$) = 1,
+  'Andere Mitglieder sehen die Technik-Anfrage nicht, die Helfenden-Suche schon');
+select test.pruefe(test.anzahl($$select * from public.ansprechpersonen a join test.merk m on m.id = a.veranstaltung_id$$) = 0,
+  'Andere Mitglieder sehen keine Ansprechpersonen');
+select test.verboten($$update public.technik_anfragen t set status = 'angenommen', zustaendig_id = privat.ich()
+    from test.merk m where m.name = 'anfrage-technik' and t.veranstaltung_id = m.id$$,
+  'Mitglied ohne Technik-Rolle nimmt keine Anfrage an');
+reset role;
+select test.als('Leitung');
+select test.verboten($$update public.technik_anfragen t set zustaendig_id = privat.ich()
+    from test.merk m where m.name = 'anfrage-technik' and t.veranstaltung_id = m.id$$,
+  'Zuständig für eine Anfrage kann nur jemand aus der Technik sein');
+reset role;
+select test.als('Nord');
+select test.verboten($$select public.anfrage_eintragen('T: Gast', 'X', current_date + 45, '', 'Etwas', true, null)$$,
+  'Gast kann keine Anfrage über diesen Weg eintragen');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

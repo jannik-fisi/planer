@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Kopf } from '../components/Layout'
 import { Sheet, useMeldung } from '../components/Bausteine'
 import { VeranstaltungKarte } from '../components/Veranstaltung'
+import { AnfrageSheet } from '../components/Technik'
 import { useAnmeldung } from '../lib/anmeldung'
 import { supabase } from '../lib/supabase'
 import {
@@ -72,6 +73,7 @@ export function Veranstaltungen() {
   const [ansicht, setAnsicht] = useState(() => gemerkt('ansicht', 'liste'))
   const [filter, setFilter] = useState(() => gemerkt('filter', 'alle'))
   const [anlegen, setAnlegen] = useState(false)
+  const [anfrage, setAnfrage] = useState(false)
   const [monat, setMonat] = useState(() => heute().slice(0, 7))
   const [tag, setTag] = useState<string | null>(null)
   const [meldung, zeigeMeldung] = useMeldung()
@@ -104,9 +106,14 @@ export function Veranstaltungen() {
             </button>
           ))}
         </div>
-        <button className="btn wide" style={{ margin: '0 0 14px' }} onClick={() => setAnlegen(true)}>
-          + Neue Veranstaltung
-        </button>
+        <div className="act2" style={{ margin: '0 0 14px' }}>
+          <button className="btn" onClick={() => setAnlegen(true)}>
+            + Veranstaltung
+          </button>
+          <button className="btn ghost" onClick={() => setAnfrage(true)}>
+            + Anfrage von außen
+          </button>
+        </div>
 
         {fehler && (
           <div className="card note" role="alert">
@@ -165,6 +172,7 @@ export function Veranstaltungen() {
           }}
         />
       )}
+      <AnfrageSheet offen={anfrage} vorschlagDatum={tag && tag >= heute() ? tag : null} schliessen={() => setAnfrage(false)} />
       {meldung}
     </>
   )
@@ -250,7 +258,7 @@ function Kalender({
           {(proTag.get(tag) ?? []).map((v) => (
             <VeranstaltungKarte key={v.id} v={v} d={d} />
           ))}
-          {!proTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Neue Veranstaltung“ legst du eine für diesen Tag an.</div>}
+          {!proTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Veranstaltung“ oder „+ Anfrage von außen“ legst du eine für diesen Tag an.</div>}
         </>
       )}
     </>
