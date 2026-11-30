@@ -292,3 +292,134 @@ export function fehlerText(error: { code?: string; message?: string } | null): s
   if (error.code === '42501') return 'Das darfst du hier leider nicht.'
   return 'Das hat nicht geklappt. Bitte nochmal versuchen.'
 }
+
+// ---------------------------------------------------------------------------
+// Technik-Bestand (Etappe 5b): nur für Technik und Leitung sichtbar (Regeln in der Datenbank)
+// ---------------------------------------------------------------------------
+
+export const KATEGORIEN = ['Ton', 'Licht', 'Video', 'Kabel', 'Sonstiges'] as const
+export type Kategorie = (typeof KATEGORIEN)[number]
+
+export type Teil = {
+  id: string
+  name: string
+  kategorie: Kategorie
+  anzahl: number
+  lagerort: string | null
+  istCase: boolean
+  inhalt: string | null
+  notiz: string | null
+  geprueftAm: string | null
+}
+export type Defekt = {
+  id: string
+  teilId: string
+  beschreibung: string | null
+  fotoPfad: string | null
+  gemeldetVon: string | null
+  gemeldetAm: string
+  repariertAm: string | null
+}
+export type Reservierung = { veranstaltungId: string; teilId: string; anzahl: number; datum: string; titel: string }
+export type Bestand = {
+  teile: Teil[]
+  defekte: Defekt[]
+  reservierungen: Reservierung[]
+  inventur: { id: string; gestartetAm: string; geprueft: Set<string> } | null
+}
+
+async function ladeBestand(): Promise<Bestand> {
+  const [t, df, r, inv] = await Promise.all([
+    supabase.from('teile').select('id, name, kategorie, anzahl, lagerort, ist_case, inhalt, notiz, geprueft_am').order('name'),
+    supabase.from('defekte').select('id, teil_id, beschreibung, foto_pfad, gemeldet_von, gemeldet_am, repariert_am').order('gemeldet_am', { ascending: false }),
+    supabase.from('reservierungen').select('veranstaltung_id, teil_id, anzahl, veranstaltungen(datum, titel)'),
+    supabase.from('inventuren').select('id, gestartet_am, inventur_pruefungen(teil_id)').is('abgeschlossen_am', null),
+  ])
+  const fehler = [t, df, r, inv].find((x) => x.error)
+  if (fehler?.error) throw fehler.error
+  const offen = (inv.data ?? [])[0]
+  return {
+    teile: (t.data ?? []).map((x) => ({
+      id: x.id,
+      name: x.name,
+      kategorie: x.kategorie,
+      anzahl: x.anzahl,
+      lagerort: x.lagerort,
+      istCase: x.ist_case,
+      inhalt: x.inhalt,
+      notiz: x.notiz,
+      geprueftAm: x.geprueft_am,
+    })),
+    defekte: (df.data ?? []).map((x) => ({
+      id: x.id,
+      teilId: x.teil_id,
+      beschreibung: x.beschreibung,
+      fotoPfad: x.foto_pfad,
+      gemeldetVon: x.gemeldet_von,
+      gemeldetAm: x.gemeldet_am,
+      repariertAm: x.repariert_am,
+    })),
+    reservierungen: (r.data ?? []).map((x) => {
+      const v = (Array.isArray(x.veranstaltungen) ? x.veranstaltungen[0] : x.veranstaltungen) as { datum: string; titel: string } | null
+      return { veranstaltungId: x.veranstaltung_id, teilId: x.teil_id, anzahl: x.anzahl, datum: v?.datum ?? '', titel: v?.titel ?? '' }
+    }),
+    inventur: offen
+      ? {
+          id: offen.id,
+          gestartetAm: offen.gestartet_am,
+          geprueft: new Set(((offen.inventur_pruefungen ?? []) as { teil_id: string }[]).map((p) => p.teil_id)),
+        }
+      : null,
+  }
+}
+
+export function useBestand() {
+  const [bestand, setBestand] = useState<Bestand | null>(null)
+  const [fehler, setFehler] = useState(false)
+  const laden = useCallback(async () => {
+    try {
+      setBestand(await ladeBestand())
+      setFehler(false)
+    } catch {
+      setFehler(true)
+    }
+  }, [])
+  useEffect(() => {
+    void laden()
+  }, [laden])
+  return { bestand, fehler, laden }
+}
+
+/** Offene Defekte eines Teils */
+export const offeneDefekte = (b: Bestand, teilId: string) => b.defekte.filter((x) => x.teilId === teilId && !x.repariertAm).length
+
+/**
+ * Foto verkleinern, bevor es hochgeladen wird: längste Seite max. 1280 px, JPEG,
+ * Qualität so lange senken, bis es unter ca. 300 KB ist.
+ */
+export async function fotoVerkleinern(datei: File, zielBytes = 300_000): Promise<Blob> {
+  const url = URL.createObjectURL(datei)
+  try {
+    const bild = await new Promise<HTMLImageElement>((ok, nein) => {
+      const i = new Image()
+      i.onload = () => ok(i)
+      i.onerror = () => nein(new Error('Bild lässt sich nicht öffnen'))
+      i.src = url
+    })
+    let max = 1280
+    for (;;) {
+      const f = Math.min(1, max / Math.max(bild.naturalWidth, bild.naturalHeight))
+      const c = document.createElement('canvas')
+      c.width = Math.round(bild.naturalWidth * f)
+      c.height = Math.round(bild.naturalHeight * f)
+      c.getContext('2d')!.drawImage(bild, 0, 0, c.width, c.height)
+      for (const q of [0.8, 0.7, 0.6, 0.5]) {
+        const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', q))
+        if (blob && (blob.size <= zielBytes || (q === 0.5 && max <= 640))) return blob
+      }
+      max = Math.round(max * 0.75)
+    }
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

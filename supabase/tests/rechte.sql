@@ -636,6 +636,52 @@ select test.verboten($$select public.anfrage_eintragen('T: Gast', 'X', current_d
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Etappe 5b-1: Inventur und Fotos von Defekten
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Inventur und Fotos'
+select test.als('Mia');
+select test.verboten($$insert into public.inventuren default values$$, 'Mitglied startet keine Inventur');
+reset role;
+select test.als('Tim');
+select test.erlaubt($$insert into public.inventuren default values$$, 'Technik startet eine Inventur');
+select test.verboten($$insert into public.inventuren default values$$, 'Es läuft immer nur eine Inventur gleichzeitig');
+select test.erlaubt($$insert into public.inventur_pruefungen (inventur_id, teil_id)
+    select id, 'e5000000-0000-4000-8000-000000000001' from public.inventuren where abgeschlossen_am is null$$,
+  'Technik hakt ein Teil bei der Inventur ab');
+select test.erlaubt($$update public.inventuren set abgeschlossen_am = now(), abgeschlossen_von = privat.ich() where abgeschlossen_am is null$$,
+  'Technik schließt die Inventur ab');
+select test.pruefe((select geprueft_am from public.teile where id = 'e5000000-0000-4000-8000-000000000001') = (now() at time zone 'Europe/Berlin')::date,
+  'Abgehakte Teile bekommen das Prüfdatum');
+select test.verboten($$insert into public.defekte (teil_id, beschreibung, foto_pfad)
+    values ('e5000000-0000-4000-8000-000000000001', 'x', '../auth/geheim')$$,
+  'Defekt-Fotos müssen im Ordner „defekte/“ liegen');
+reset role;
+
+select exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'objects') as speicher \gset
+\if :speicher
+select test.als('Tim');
+select test.erlaubt($$insert into storage.objects (bucket_id, name) values ('fotos', 'defekte/t-test.jpg')$$,
+  'Technik lädt ein Defekt-Foto hoch');
+select test.verboten($$insert into storage.objects (bucket_id, name) values ('fotos', 'woanders/t-test.jpg')$$,
+  'Fotos nur im Ordner „defekte/“');
+select test.verboten($$insert into storage.objects (bucket_id, name) values ('fotos', 'defekte/t-test.exe')$$,
+  'Nur Bilder (jpg, png, webp)');
+select test.pruefe(test.anzahl($$select * from storage.objects where name = 'defekte/t-test.jpg'$$) = 1, 'Technik sieht Defekt-Fotos');
+select test.verboten($$delete from storage.objects where name = 'defekte/t-test.jpg'$$, 'Technik löscht keine Fotos');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from storage.objects where bucket_id = 'fotos'$$) = 0, 'Mitglied sieht keine Defekt-Fotos');
+select test.verboten($$insert into storage.objects (bucket_id, name) values ('fotos', 'defekte/mia.jpg')$$, 'Mitglied lädt keine Defekt-Fotos hoch');
+reset role;
+select test.als('niemand');
+select test.verboten($$select * from storage.objects where bucket_id = 'fotos'$$, 'Ohne Anmeldung keine Fotos');
+reset role;
+\else
+\echo '  (kein Speicher-Dienst in dieser Datenbank, Foto-Prüfungen übersprungen)'
+\endif
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

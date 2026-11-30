@@ -2,14 +2,27 @@ import { useState } from 'react'
 import { Kopf, KommtNoch } from '../components/Layout'
 import { VeranstaltungKarte } from '../components/Veranstaltung'
 import { AnfrageSheet } from '../components/Technik'
+import { BestandAnsicht } from '../components/Bestand'
+import { useMeldung } from '../components/Bausteine'
 import { useAnmeldung } from '../lib/anmeldung'
-import { heute, useDaten, type Veranstaltung } from '../lib/daten'
+import { heute, useBestand, useDaten, type Veranstaltung } from '../lib/daten'
 
-// Technik-Bereich: in Etappe 5a die Anfragen nach Stand, Kalender und Bestand folgen in 5b
+const gemerkt = () => {
+  try {
+    return localStorage.getItem('juki.technik') === 'bestand' ? 'bestand' : 'anfragen'
+  } catch {
+    return 'anfragen'
+  }
+}
+
+// Technik-Bereich: Anfragen nach Stand (5a) und Bestand mit Defekten und Inventur (5b-1); Kalender folgt
 export function Technik() {
   const { ich } = useAnmeldung()
   const { daten, fehler, laden } = useDaten()
+  const { bestand, fehler: bestandFehler, laden: bestandLaden } = useBestand()
   const [anfrage, setAnfrage] = useState(false)
+  const [ansicht, setAnsicht] = useState<'anfragen' | 'bestand'>(gemerkt)
+  const [meldung, zeigeMeldung] = useMeldung()
   if (!ich) return null
 
   if (!ich.istTechnik && !ich.istLeitung) {
@@ -48,33 +61,99 @@ export function Technik() {
     <>
       <Kopf
         titel="Technik"
-        sub={daten ? `${neu.length} neu · ${inArbeit.length} in Arbeit · ${geplant.length} geplant${ohneVorOrt ? ` · ${ohneVorOrt} ohne Techniker` : ''}` : 'Anfragen, Kalender und Bestand'}
+        sub={
+          ansicht === 'bestand'
+            ? bestand
+              ? `${bestand.teile.length} Positionen · ${bestand.teile.filter((t) => t.istCase).length} Cases · ${new Set(bestand.defekte.filter((x) => !x.repariertAm).map((x) => x.teilId)).size} mit Defekt`
+              : 'Bestand'
+            : daten
+              ? `${neu.length} neu · ${inArbeit.length} in Arbeit · ${geplant.length} geplant${ohneVorOrt ? ` · ${ohneVorOrt} ohne Techniker` : ''}`
+              : 'Anfragen und Bestand'
+        }
       />
       <main className="main">
-        <button className="btn wide" style={{ marginTop: 0 }} onClick={() => setAnfrage(true)}>
-          + Anfrage von außen eintragen
-        </button>
-        {fehler && (
-          <div className="card note" role="alert">
-            <b>Konnte nicht geladen werden.</b>
-            <button className="btn ghost wide" onClick={() => void laden()}>
-              Nochmal versuchen
+        <div className="seg seg2" style={{ marginTop: 0 }}>
+          {(
+            [
+              ['anfragen', 'Anfragen'],
+              ['bestand', 'Bestand'],
+            ] as const
+          ).map(([k, l]) => (
+            <button
+              key={k}
+              className={ansicht === k ? 'on' : ''}
+              aria-pressed={ansicht === k}
+              onClick={() => {
+                setAnsicht(k)
+                try {
+                  localStorage.setItem('juki.technik', k)
+                } catch {
+                  /* egal */
+                }
+              }}
+            >
+              {l}
             </button>
-          </div>
-        )}
-        {!daten && !fehler && <div className="card empty">Wird geladen …</div>}
-        {daten && (
+          ))}
+        </div>
+
+        {ansicht === 'bestand' && (
           <>
-            {abschnitt('Neu angefragt', neu, 'Keine neuen Anfragen.')}
-            {abschnitt('Angenommen, in Arbeit', inArbeit, 'Gerade nichts in Arbeit.')}
-            {abschnitt('Geplant', geplant, 'Noch nichts geplant.')}
-            {abgelehnt.length > 0 && abschnitt('Abgelehnt', abgelehnt, '')}
+            {bestandFehler && (
+              <div className="card note" role="alert">
+                <b>Bestand konnte nicht geladen werden.</b>
+                <button className="btn ghost wide" onClick={() => void bestandLaden()}>
+                  Nochmal versuchen
+                </button>
+              </div>
+            )}
+            {(!bestand || !daten) && !bestandFehler && <div className="card empty">Wird geladen …</div>}
+            {bestand && daten && (
+              <BestandAnsicht
+                b={bestand}
+                d={daten}
+                ich={ich}
+                geaendert={async (text) => {
+                  if (text) zeigeMeldung(text)
+                  await bestandLaden()
+                }}
+              />
+            )}
           </>
         )}
-        <h3>Bald hier</h3>
-        <KommtNoch etappe={5} was="Im nächsten Schritt (5b): Kalender mit Bedarfsprüfung, Bestand mit Cases, Defekte, Inventur, Packliste und Leih-Protokoll." />
+
+        {ansicht === 'anfragen' && (
+          <>
+            <button className="btn wide" style={{ marginTop: 0 }} onClick={() => setAnfrage(true)}>
+              + Anfrage von außen eintragen
+            </button>
+            {fehler && (
+              <div className="card note" role="alert">
+                <b>Konnte nicht geladen werden.</b>
+                <button className="btn ghost wide" onClick={() => void laden()}>
+                  Nochmal versuchen
+                </button>
+              </div>
+            )}
+            {!daten && !fehler && <div className="card empty">Wird geladen …</div>}
+            {daten && (
+              <>
+                {abschnitt('Neu angefragt', neu, 'Keine neuen Anfragen.')}
+                {abschnitt('Angenommen, in Arbeit', inArbeit, 'Gerade nichts in Arbeit.')}
+                {abschnitt('Geplant', geplant, 'Noch nichts geplant.')}
+                {abgelehnt.length > 0 && abschnitt('Abgelehnt', abgelehnt, '')}
+              </>
+            )}
+            <h3>Bald hier</h3>
+            <KommtNoch
+              etappe={5}
+              was="Im nächsten Schritt: Kalender mit Bedarfsprüfung, Geräte planen, Packliste, Leihgaben und Leih-Protokoll."
+            />
+          </>
+        )}
       </main>
       <AnfrageSheet offen={anfrage} schliessen={() => setAnfrage(false)} />
+      {meldung}
     </>
   )
 }
