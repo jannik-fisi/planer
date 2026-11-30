@@ -227,8 +227,8 @@ export function BestandAnsicht({
   )
 }
 
-/** Foto aus dem privaten Speicher: kurzlebiger Link, nur für Technik und Leitung */
-function Foto({ pfad }: { pfad: string }) {
+/** Bild aus dem privaten Speicher (Defekt-Foto, Unterschrift): kurzlebiger Link, nur für Technik und Leitung */
+export function Foto({ pfad, alt = 'Foto vom Defekt', klasse = 'foto' }: { pfad: string; alt?: string; klasse?: string }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let aktiv = true
@@ -240,10 +240,10 @@ function Foto({ pfad }: { pfad: string }) {
       aktiv = false
     }
   }, [pfad])
-  if (!url) return <div className="foto foto-laedt">Foto wird geladen …</div>
+  if (!url) return <div className={`${klasse} foto-laedt`}>Wird geladen …</div>
   return (
     <a href={url} target="_blank" rel="noopener noreferrer">
-      <img className="foto" src={url} alt="Foto vom Defekt" />
+      <img className={klasse} src={url} alt={alt} />
     </a>
   )
 }
