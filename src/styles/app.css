@@ -224,3 +224,15 @@ a.card.ev { display: flex; gap: 14px; padding: 14px; margin-bottom: 10px; color:
 .top .hbtn { font-family: inherit; }
 .hinweis-text { display: block; margin: 8px 4px; }
 .sheet-innen h3 { font-size: 14px; font-weight: 700; color: var(--mut); margin: 20px 4px 8px; }
+
+/* Etappe 4b: Sitzungsansicht, Konzept, Dateien */
+.qrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.qrow:last-child { border-bottom: 0; }
+.qrow .t, .qrow .full { grid-column: 1 / -1; }
+.qrow select, .qrow input { min-height: 40px; padding: 6px 8px; font-size: 15px; }
+.qrow.neu { background: color-mix(in srgb, var(--acc2) 50%, transparent); border-radius: 0 0 var(--radius) var(--radius); }
+.ext { font-size: 11px; font-weight: 800; letter-spacing: .02em; }
+a.tbtn { text-decoration: none; }
+button.row.hint { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; color: inherit; font: inherit; }
+button.row.hint:last-child { border-bottom: 0; }
+.konzept-zeile { padding: 10px 0 0 !important; border-top: 1px solid var(--line) !important; margin-top: 10px; }

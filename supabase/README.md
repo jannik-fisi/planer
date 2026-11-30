@@ -24,6 +24,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `seed.sql` | Erfundene Testdaten wie im Prototyp – **nur für juki-test** |
 | `migrations/…_login_leute.sql` | Einladungsstatus für die Mitglieder-Seite (Etappe 3a) |
 | `migrations/…_veranstaltungen.sql` | Anlegen mit Vorlage (Aufgaben + Zeitplan in einem Schritt), Datum verschieben mit Deadlines (Etappe 4a) |
+| `migrations/…_nochmal_auffuehren.sql` | „Nochmal aufführen“: neue Aufführung desselben Konzepts mit Zeitplan, Aufgaben und Datei-Links (Etappe 4b) |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
@@ -55,6 +56,10 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 - Anlegen mit Vorlage (`veranstaltung_anlegen`): Aufgaben aus der Vorlage entstehen mit, auch wenn eine andere Person
   die Leitung übernimmt. Deadlines, die schon vorbei wären, landen auf heute. „Nur Technik“ nur für Technik/Leitung.
 - Datum verschieben (`veranstaltung_verschieben`): nur Leitung und Veranstaltungsleitung; offene Deadlines wandern mit.
+- Nochmal aufführen (`veranstaltung_nochmal`): wer die alte Veranstaltung sehen darf, legt eine neue Aufführung an und
+  leitet sie. Gibt es noch kein Konzept, entsteht eins mit dem Namen der alten Veranstaltung. Aufgaben ohne Personen,
+  Deadlines im selben Abstand (nie vor heute). Nachbesprechung schreibt nur die Veranstaltungsleitung bzw. Leitung.
+- Dateien sind nur Links mit `https://`. Am Konzept hängende Links sieht man in allen Aufführungen.
 
 ## Login & Leute (Etappe 3a)
 - Anmeldung nur per **6-stelligem Code** aus der Mail (Vorlage `templates/code.html`), kein Passwort.

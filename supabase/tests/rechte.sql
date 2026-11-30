@@ -508,6 +508,77 @@ select test.verboten($$select public.veranstaltung_anlegen('T: Anonym', current_
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Etappe 4b: Nochmal aufführen, Nachbesprechung, Dateien als Link
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Nochmal aufführen'
+reset role;
+insert into public.veranstaltungen (id, titel, datum, sichtbarkeit, leitung_id, erstellt_von, nachbesprechung) values
+  ('e3000000-0000-4000-8000-000000000020', 'T: Vergangen', current_date - 100, 'alle',
+   'e1000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000001', 'Lief gut');
+insert into public.zeitplan_punkte (veranstaltung_id, uhrzeit, was) values
+  ('e3000000-0000-4000-8000-000000000020', '15:00', 'Aufbau'), ('e3000000-0000-4000-8000-000000000020', '18:00', 'Beginn');
+insert into public.aufgaben (veranstaltung_id, titel, person_id, faellig_am, erledigt_am) values
+  ('e3000000-0000-4000-8000-000000000020', 'T: Früh', 'e1000000-0000-4000-8000-000000000004', current_date - 130, now()),
+  ('e3000000-0000-4000-8000-000000000020', 'T: Kurz vorher', 'e1000000-0000-4000-8000-000000000004', current_date - 101, now());
+insert into public.dateien (veranstaltung_id, titel, link, person_id) values
+  ('e3000000-0000-4000-8000-000000000020', 'T: Ablauf', 'https://example.org/ablauf', 'e1000000-0000-4000-8000-000000000001');
+
+select test.als('Mia');
+select test.verboten($$update public.veranstaltungen set nachbesprechung = 'Hack' where id = 'e3000000-0000-4000-8000-000000000020'$$,
+  'Mitglied ändert die Nachbesprechung einer fremden Veranstaltung nicht');
+select test.verboten($$update public.veranstaltungen set konzept_id = null where id = 'e3000000-0000-4000-8000-000000000020'$$,
+  'Mitglied kann fremde Veranstaltungen nicht selbst mit Konzepten verknüpfen');
+select test.erlaubt($$insert into test.merk select 'nochmal', public.veranstaltung_nochmal(
+    'e3000000-0000-4000-8000-000000000020', 'T: Zweite Runde', current_date + 30, '', null)$$,
+  'Mitglied führt eine fremde, vergangene Veranstaltung nochmal auf');
+reset role;
+select test.pruefe((select v.konzept_id from public.veranstaltungen v where v.id = 'e3000000-0000-4000-8000-000000000020') is not null
+               and (select v.konzept_id from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'nochmal')
+                 = (select v.konzept_id from public.veranstaltungen v where v.id = 'e3000000-0000-4000-8000-000000000020'),
+  'Beide Aufführungen hängen am selben (neu angelegten) Konzept');
+select test.pruefe((select k.name from public.konzepte k join public.veranstaltungen v on v.konzept_id = k.id
+                    where v.id = 'e3000000-0000-4000-8000-000000000020') = 'T: Vergangen',
+  'Das Konzept heißt wie die erste Aufführung');
+select test.pruefe((select count(*) from public.zeitplan_punkte z join test.merk m on m.id = z.veranstaltung_id where m.name = 'nochmal') = 2
+               and (select count(*) from public.dateien d join test.merk m on m.id = d.veranstaltung_id where m.name = 'nochmal') = 1,
+  'Zeitplan und Dateien werden kopiert');
+select test.pruefe((select count(*) from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'nochmal' and a.person_id is null and a.erledigt_am is null) = 2,
+  'Aufgaben werden ohne Personen und offen kopiert');
+select test.pruefe((select a.faellig_am from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'nochmal' and a.titel = 'T: Kurz vorher') = current_date + 29
+               and (select a.faellig_am from public.aufgaben a join test.merk m on m.id = a.veranstaltung_id
+                    where m.name = 'nochmal' and a.titel = 'T: Früh') = current_date,
+  'Deadlines behalten den Abstand zur Veranstaltung (nie vor heute)');
+select test.pruefe((select v.leitung_id from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'nochmal')
+                   = 'e1000000-0000-4000-8000-000000000004'
+               and (select v.nachbesprechung from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'nochmal') is null,
+  'Wer nochmal aufführt, leitet; die Nachbesprechung beginnt leer');
+
+select test.als('Mia');
+select test.verboten($$select public.veranstaltung_nochmal('e3000000-0000-4000-8000-000000000003', 'T: Geheim', current_date + 40, '', null)$$,
+  'Was man nicht sehen darf, kann man auch nicht nochmal aufführen');
+select test.erlaubt($$update public.veranstaltungen v set nachbesprechung = 'Nächstes Mal früher anfangen'
+    from test.merk m where m.name = 'nochmal' and v.id = m.id$$,
+  'Veranstaltungsleitung schreibt die Nachbesprechung');
+select test.erlaubt($$insert into public.dateien (konzept_id, titel, link)
+    select konzept_id, 'T: Konzept-Datei', 'https://example.org/konzept' from public.veranstaltungen where id = 'e3000000-0000-4000-8000-000000000020'$$,
+  'Mitglied hängt einen Link an das Konzept (sichtbar in allen Aufführungen)');
+select test.verboten($$insert into public.dateien (veranstaltung_id, titel, link)
+    values ('e3000000-0000-4000-8000-000000000020', 'T: Kein https', 'http://example.org/x')$$,
+  'Nur sichere Links (https) werden angenommen');
+reset role;
+select test.als('Tim');
+select test.verboten($$delete from public.dateien where titel = 'T: Konzept-Datei'$$,
+  'Fremde Dateien löscht nur, wer sie hinzugefügt hat, verwaltet oder leitet');
+reset role;
+select test.als('Nord');
+select test.verboten($$select public.veranstaltung_nochmal('e3000000-0000-4000-8000-000000000003', 'T: Gast', current_date + 40, '', null)$$,
+  'Gast kann nicht nochmal aufführen');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo
