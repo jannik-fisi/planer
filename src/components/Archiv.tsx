@@ -165,6 +165,10 @@ export function NochmalSheet({
   const aufgaben = d.aufgaben.filter((a) => a.veranstaltungId === v.id).length
   const zeitplan = d.zeitplan.filter((z) => z.veranstaltungId === v.id).length
   const dateien = d.dateien.filter((x) => x.veranstaltungId === v.id && x.link).length
+  const hatGeraete = d.technik.has(v.id) && d.technik.get(v.id)!.status !== 'abgelehnt'
+  const technikText = hatGeraete
+    ? 'Die Technik vom letzten Mal geht automatisch als neue Anfrage an die Technik. Sie prüft, ob am neuen Tag alles frei ist.'
+    : 'Technik bei Bedarf danach in der neuen Aufführung anfragen.'
   const teile = [
     zeitplan ? 'der Zeitplan' : '',
     aufgaben ? `${aufgaben} ${aufgaben === 1 ? 'Aufgabe' : 'Aufgaben'} (ohne Personen, Deadlines passend verschoben)` : '',
@@ -224,7 +228,7 @@ export function NochmalSheet({
           <input value={ort} onChange={(e) => setOrt(e.target.value)} maxLength={120} />
         </label>
         <p className="meta" style={{ display: 'block', margin: 0 }}>
-          Technik bitte danach in der neuen Aufführung anfragen. Dass die Technik-Liste automatisch mitkommt, folgt später.
+          {technikText}
         </p>
         {fehler && <p className="fehler" role="alert">{fehler}</p>}
         <button className="btn" disabled={laeuft}>

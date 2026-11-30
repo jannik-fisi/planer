@@ -255,3 +255,21 @@ button.row.hint:last-child { border-bottom: 0; }
 img.foto, .foto { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; margin-top: 6px; display: block; background: var(--line); }
 .foto-laedt { height: 80px; display: grid; place-items: center; font-size: 13px; color: var(--mut); }
 input[type='search'] { -webkit-appearance: none; appearance: none; }
+
+/* Etappe 5b-2: Geräte planen, Leihgaben, Unterschrift */
+.step { display: flex; align-items: center; gap: 6px; flex: none; }
+.step button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 20px; cursor: pointer; line-height: 1; }
+.step button:disabled { opacity: .35; cursor: default; }
+.step b { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.tog button.bad { background: var(--red); border-color: var(--red); color: #fff; }
+.sigbox { position: relative; border: 2px dashed var(--line); border-radius: 12px; background: #fff; height: 180px; }
+.sigbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; border-radius: 10px; }
+.sigbox span { position: absolute; left: 12px; bottom: 8px; font-size: 13px; color: #777; pointer-events: none; }
+img.unterschrift, .unterschrift { max-width: 240px; width: 100%; height: 80px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); margin-top: 6px; display: block; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--mut); margin: 10px 4px 0; }
+.legende span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--c); }
+.kal button.ok { background: color-mix(in srgb, var(--grn) 24%, var(--card)); }
+.kal button.warn { background: color-mix(in srgb, var(--org) 28%, var(--card)); }
+.kal button.bad { background: color-mix(in srgb, var(--red) 26%, var(--card)); }
+.dots i.o { background: var(--org); }
+.seg.seg3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

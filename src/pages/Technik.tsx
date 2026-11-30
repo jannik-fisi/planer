@@ -1,15 +1,17 @@
 import { useState } from 'react'
-import { Kopf, KommtNoch } from '../components/Layout'
+import { Kopf } from '../components/Layout'
 import { VeranstaltungKarte } from '../components/Veranstaltung'
 import { AnfrageSheet } from '../components/Technik'
 import { BestandAnsicht } from '../components/Bestand'
+import { TechnikKalender } from '../components/TechnikKalender'
 import { useMeldung } from '../components/Bausteine'
 import { useAnmeldung } from '../lib/anmeldung'
 import { heute, useBestand, useDaten, type Veranstaltung } from '../lib/daten'
 
 const gemerkt = () => {
   try {
-    return localStorage.getItem('juki.technik') === 'bestand' ? 'bestand' : 'anfragen'
+    const w = localStorage.getItem('juki.technik')
+    return w === 'bestand' || w === 'kalender' ? w : 'anfragen'
   } catch {
     return 'anfragen'
   }
@@ -21,7 +23,7 @@ export function Technik() {
   const { daten, fehler, laden } = useDaten()
   const { bestand, fehler: bestandFehler, laden: bestandLaden } = useBestand()
   const [anfrage, setAnfrage] = useState(false)
-  const [ansicht, setAnsicht] = useState<'anfragen' | 'bestand'>(gemerkt)
+  const [ansicht, setAnsicht] = useState<'anfragen' | 'bestand' | 'kalender'>(gemerkt)
   const [meldung, zeigeMeldung] = useMeldung()
   if (!ich) return null
 
@@ -62,21 +64,24 @@ export function Technik() {
       <Kopf
         titel="Technik"
         sub={
-          ansicht === 'bestand'
-            ? bestand
-              ? `${bestand.teile.length} Positionen · ${bestand.teile.filter((t) => t.istCase).length} Cases · ${new Set(bestand.defekte.filter((x) => !x.repariertAm).map((x) => x.teilId)).size} mit Defekt`
-              : 'Bestand'
-            : daten
-              ? `${neu.length} neu · ${inArbeit.length} in Arbeit · ${geplant.length} geplant${ohneVorOrt ? ` · ${ohneVorOrt} ohne Techniker` : ''}`
-              : 'Anfragen und Bestand'
+          ansicht === 'kalender'
+            ? 'Wo ist Technik verplant, passt ein Termin?'
+            : ansicht === 'bestand'
+              ? bestand
+                ? `${bestand.teile.length} Positionen · ${bestand.teile.filter((t) => t.istCase).length} Cases · ${new Set(bestand.defekte.filter((x) => !x.repariertAm).map((x) => x.teilId)).size} mit Defekt`
+                : 'Bestand'
+              : daten
+                ? `${neu.length} neu · ${inArbeit.length} in Arbeit · ${geplant.length} geplant${ohneVorOrt ? ` · ${ohneVorOrt} ohne Techniker` : ''}`
+                : 'Anfragen und Bestand'
         }
       />
       <main className="main">
-        <div className="seg seg2" style={{ marginTop: 0 }}>
+        <div className="seg seg3" style={{ marginTop: 0 }}>
           {(
             [
               ['anfragen', 'Anfragen'],
               ['bestand', 'Bestand'],
+              ['kalender', 'Kalender'],
             ] as const
           ).map(([k, l]) => (
             <button
@@ -144,11 +149,21 @@ export function Technik() {
                 {abgelehnt.length > 0 && abschnitt('Abgelehnt', abgelehnt, '')}
               </>
             )}
-            <h3>Bald hier</h3>
-            <KommtNoch
-              etappe={5}
-              was="Im nächsten Schritt: Kalender mit Bedarfsprüfung, Geräte planen, Packliste, Leihgaben und Leih-Protokoll."
-            />
+          </>
+        )}
+
+        {ansicht === 'kalender' && (
+          <>
+            {(fehler || bestandFehler) && (
+              <div className="card note" role="alert">
+                <b>Konnte nicht geladen werden.</b>
+                <button className="btn ghost wide" onClick={() => void Promise.all([laden(), bestandLaden()])}>
+                  Nochmal versuchen
+                </button>
+              </div>
+            )}
+            {(!daten || !bestand) && !fehler && !bestandFehler && <div className="card empty">Wird geladen …</div>}
+            {daten && bestand && <TechnikKalender d={daten} b={bestand} />}
           </>
         )}
       </main>

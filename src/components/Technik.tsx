@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar, Sheet } from './Bausteine'
-import { KommtNoch } from './Layout'
+import { GeraeteTeil } from './Geraete'
 import { personName } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
 import {
@@ -248,6 +248,8 @@ export function TechnikReiter({
         {karte}
         {vorOrtKarte}
         {info && <p className="meta hinweis-text">{info}</p>}
+        {/* Die Leitung sieht und plant die Geräte auch ohne Technik-Rolle */}
+        {ich.istLeitung && (t.status === 'angenommen' || t.status === 'geplant') && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
       </>
     )
   }
@@ -293,9 +295,10 @@ export function TechnikReiter({
         </form>
       )}
       {vorOrtKarte}
+      {(t.status === 'angenommen' || t.status === 'geplant') && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
       {t.status === 'angenommen' && (
         <>
-          <button className="btn wide" style={{ marginTop: 0 }} disabled={laeuft || !vorOrt.length} onClick={() => void los(() => anfrage({ status: 'geplant' }), 'Geplant. Alle Beteiligten sehen: Die Technik steht.')}>
+          <button className="btn wide" disabled={laeuft || !vorOrt.length} onClick={() => void los(() => anfrage({ status: 'geplant' }), 'Geplant. Alle Beteiligten sehen: Die Technik steht.')}>
             Als geplant markieren
           </button>
           {!vorOrt.length && <p className="meta hinweis-text">Geht erst, wenn mindestens ein Techniker vor Ort eingetragen ist.</p>}
@@ -317,7 +320,6 @@ export function TechnikReiter({
         </button>
       )}
       {fehler && grund === null && <p className="fehler" role="alert">{fehler}</p>}
-      {t.status !== 'abgelehnt' && <KommtNoch etappe={5} was="Im nächsten Schritt (5b): Geräte planen mit Verfügbarkeit, Packliste, Leihgaben und Leih-Protokoll." />}
     </>
   )
 }

@@ -682,6 +682,67 @@ reset role;
 \endif
 
 -- ---------------------------------------------------------------------------
+-- Etappe 5b-2: Packliste, Leihgaben, Leih-Protokoll, Technik beim „Nochmal aufführen“
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Geräte, Leihgaben, Leih-Protokoll'
+reset role;
+insert into public.veranstaltungen (id, titel, datum, art, sichtbarkeit, leitung_id, erstellt_von) values
+  ('e3000000-0000-4000-8000-000000000030', 'T: Leihgabe', current_date + 50, 'anfrage', 'technik',
+   'e1000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000002'),
+  ('e3000000-0000-4000-8000-000000000031', 'T: Mit Technik vorbei', current_date - 30, 'juki', 'alle',
+   'e1000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000001');
+insert into public.reservierungen (veranstaltung_id, teil_id, anzahl) values
+  ('e3000000-0000-4000-8000-000000000031', 'e5000000-0000-4000-8000-000000000001', 1);
+
+select test.als('Tim');
+select test.erlaubt($$insert into public.reservierungen (veranstaltung_id, teil_id, anzahl)
+    values ('e3000000-0000-4000-8000-000000000030', 'e5000000-0000-4000-8000-000000000001', 2)$$,
+  'Technik verplant Geräte für eine Leihgabe');
+select test.erlaubt($$update public.reservierungen set gepackt = true where veranstaltung_id = 'e3000000-0000-4000-8000-000000000030'$$,
+  'Technik hakt die Packliste ab');
+select test.verboten($$update public.reservierungen set zurueck = true where veranstaltung_id = 'e3000000-0000-4000-8000-000000000030'$$,
+  '„Zurück“ geht erst nach „Raus“');
+select test.erlaubt($$update public.reservierungen set raus = true where veranstaltung_id = 'e3000000-0000-4000-8000-000000000030'$$,
+  'Technik gibt die Leihgabe raus');
+select test.verboten($$insert into public.leih_protokolle (veranstaltung_id, art, name, unterschrift_pfad, teile_text)
+    values ('e3000000-0000-4000-8000-000000000030', 'ausgabe', 'Frau Beispiel', 'defekte/x.png', '2× Mikro')$$,
+  'Unterschrift muss im Ordner „protokolle/“ liegen');
+select test.erlaubt($$insert into public.leih_protokolle (veranstaltung_id, art, name, unterschrift_pfad, teile_text)
+    values ('e3000000-0000-4000-8000-000000000030', 'ausgabe', 'Frau Beispiel', 'protokolle/t-ausgabe.png', '2× Mikro')$$,
+  'Technik speichert das Ausgabe-Protokoll mit Unterschrift');
+select test.verboten($$insert into public.leih_protokolle (veranstaltung_id, art, name, unterschrift_pfad, teile_text)
+    values ('e3000000-0000-4000-8000-000000000030', 'ausgabe', 'Nochmal', 'protokolle/t-zwei.png', '2× Mikro')$$,
+  'Pro Leihgabe gibt es nur ein Ausgabe-Protokoll');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl('select * from public.leih_protokolle') = 0, 'Mitglied sieht keine Leih-Protokolle');
+select test.verboten($$update public.reservierungen set gepackt = false$$, 'Mitglied ändert keine Packliste');
+select test.erlaubt($$insert into test.merk select 'nochmal-technik', public.veranstaltung_nochmal(
+    'e3000000-0000-4000-8000-000000000031', 'T: Mit Technik nochmal', current_date + 70, '', null)$$,
+  'Mitglied führt eine Veranstaltung mit Technik nochmal auf');
+select test.pruefe((select t.status from public.technik_anfragen t join test.merk m on m.id = t.veranstaltung_id where m.name = 'nochmal-technik') = 'angefragt'
+               and (select t.beschreibung from public.technik_anfragen t join test.merk m on m.id = t.veranstaltung_id where m.name = 'nochmal-technik')
+                   like 'Technik wie bei der Aufführung am %: 1× T: Funkmikrofon.',
+  'Die Technik vom letzten Mal geht als neue Anfrage an die Technik');
+reset role;
+select test.pruefe(not exists (select 1 from public.reservierungen r join test.merk m on m.id = r.veranstaltung_id where m.name = 'nochmal-technik'),
+  'Geräte werden dabei nicht automatisch reserviert (die Technik prüft den neuen Tag)');
+
+\if :speicher
+select test.als('Tim');
+select test.erlaubt($$insert into storage.objects (bucket_id, name) values ('fotos', 'protokolle/t-ausgabe.png')$$,
+  'Technik speichert eine Unterschrift');
+select test.verboten($$insert into storage.objects (bucket_id, name) values ('fotos', 'protokolle/t-ausgabe.jpg')$$,
+  'Unterschriften nur als PNG');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from storage.objects where name like 'protokolle/%'$$) = 0, 'Mitglied sieht keine Unterschriften');
+select test.verboten($$insert into storage.objects (bucket_id, name) values ('fotos', 'protokolle/mia.png')$$, 'Mitglied speichert keine Unterschriften');
+reset role;
+\endif
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

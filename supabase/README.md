@@ -27,6 +27,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_nochmal_auffuehren.sql` | „Nochmal aufführen“: neue Aufführung desselben Konzepts mit Zeitplan, Aufgaben und Datei-Links (Etappe 4b) |
 | `migrations/…_anfrage_eintragen.sql` | „Anfrage von außen eintragen“: Veranstaltung + Technik-Anfrage und/oder Helfende + Ansprechperson in einem Schritt (Etappe 5a) |
 | `migrations/…_fotos_speicher.sql` | Privater Foto-Speicher „fotos“ (Ordner `defekte/`: Technik + Leitung sehen und laden hoch, Leitung löscht) (Etappe 5b-1) |
+| `migrations/…_geraete_leihgaben.sql` | Unterschriften der Leih-Protokolle (Ordner `protokolle/`, nur PNG, Technik + Leitung), „Nochmal aufführen“ fragt die Technik vom letzten Mal neu an (Etappe 5b-2) |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 

@@ -320,7 +320,17 @@ export type Defekt = {
   gemeldetAm: string
   repariertAm: string | null
 }
-export type Reservierung = { veranstaltungId: string; teilId: string; anzahl: number; datum: string; titel: string }
+export type Reservierung = {
+  veranstaltungId: string
+  teilId: string
+  anzahl: number
+  datum: string
+  titel: string
+  gepackt: boolean
+  raus: boolean
+  zurueck: boolean
+  beschaedigt: boolean
+}
 export type Bestand = {
   teile: Teil[]
   defekte: Defekt[]
@@ -332,7 +342,7 @@ async function ladeBestand(): Promise<Bestand> {
   const [t, df, r, inv] = await Promise.all([
     supabase.from('teile').select('id, name, kategorie, anzahl, lagerort, ist_case, inhalt, notiz, geprueft_am').order('name'),
     supabase.from('defekte').select('id, teil_id, beschreibung, foto_pfad, gemeldet_von, gemeldet_am, repariert_am').order('gemeldet_am', { ascending: false }),
-    supabase.from('reservierungen').select('veranstaltung_id, teil_id, anzahl, veranstaltungen(datum, titel)'),
+    supabase.from('reservierungen').select('veranstaltung_id, teil_id, anzahl, gepackt, raus, zurueck, beschaedigt, veranstaltungen(datum, titel)'),
     supabase.from('inventuren').select('id, gestartet_am, inventur_pruefungen(teil_id)').is('abgeschlossen_am', null),
   ])
   const fehler = [t, df, r, inv].find((x) => x.error)
@@ -361,7 +371,17 @@ async function ladeBestand(): Promise<Bestand> {
     })),
     reservierungen: (r.data ?? []).map((x) => {
       const v = (Array.isArray(x.veranstaltungen) ? x.veranstaltungen[0] : x.veranstaltungen) as { datum: string; titel: string } | null
-      return { veranstaltungId: x.veranstaltung_id, teilId: x.teil_id, anzahl: x.anzahl, datum: v?.datum ?? '', titel: v?.titel ?? '' }
+      return {
+        veranstaltungId: x.veranstaltung_id,
+        teilId: x.teil_id,
+        anzahl: x.anzahl,
+        datum: v?.datum ?? '',
+        titel: v?.titel ?? '',
+        gepackt: x.gepackt,
+        raus: x.raus,
+        zurueck: x.zurueck,
+        beschaedigt: x.beschaedigt,
+      }
     }),
     inventur: offen
       ? {
@@ -373,21 +393,35 @@ async function ladeBestand(): Promise<Bestand> {
   }
 }
 
-export function useBestand() {
+/** Bestand laden (aktiv = false: gar nicht erst laden, z. B. für Mitglieder ohne Technik-Rolle) */
+export function useBestand(aktiv = true) {
   const [bestand, setBestand] = useState<Bestand | null>(null)
   const [fehler, setFehler] = useState(false)
   const laden = useCallback(async () => {
+    if (!aktiv) return
     try {
       setBestand(await ladeBestand())
       setFehler(false)
     } catch {
       setFehler(true)
     }
-  }, [])
+  }, [aktiv])
   useEffect(() => {
     void laden()
   }, [laden])
   return { bestand, fehler, laden }
+}
+
+/**
+ * Wie viele Stück eines Teils sind an einem Tag noch frei? (genau wie die Schutz-Regel in der Datenbank:
+ * Anzahl − offene Defekte − was andere Veranstaltungen am selben Tag verplant haben, abgelehnte zählen nicht)
+ */
+export function freiAmTag(b: Bestand, d: Daten, teil: Teil, datum: string, ausser?: string) {
+  const andere = b.reservierungen.filter(
+    (r) => r.teilId === teil.id && r.datum === datum && r.veranstaltungId !== ausser && d.technik.get(r.veranstaltungId)?.status !== 'abgelehnt',
+  )
+  const belegt = andere.reduce((n, r) => n + r.anzahl, 0)
+  return { frei: Math.max(teil.anzahl - offeneDefekte(b, teil.id) - belegt, 0), belegt, andere }
 }
 
 /** Offene Defekte eines Teils */
