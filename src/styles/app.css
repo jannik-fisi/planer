@@ -1,17 +1,18 @@
-/* Design aus Prototyp v5: warmweiße App, Aubergine-Kopf, Himbeer-Akzent, Figtree */
+/* Design aus Prototyp v5 (Formen, Figtree), Farben aus dem JuKi-Paulus-Logo: Blau- und Türkistöne */
 @import '@fontsource-variable/figtree';
 
 :root {
   color-scheme: light dark;
-  --app: light-dark(#f7f5f2, #141218);
-  --card: light-dark(#fff, #201d25);
-  --ink: light-dark(#18141c, #f2eff4);
-  --mut: light-dark(#6c6571, #aaa3b0);
-  --line: light-dark(#e6e1db, #33303a);
-  --acc: light-dark(#c8104f, #ff5c93);
-  --acc2: light-dark(#fde3ec, #3a1a28);
-  --head: light-dark(#1d1724, #261d2f);
-  --head-mut: #d3cadb;
+  --app: light-dark(#f4f8fa, #0f1519);
+  --card: light-dark(#fff, #18212a);
+  --ink: light-dark(#13202a, #eef4f7);
+  --mut: light-dark(#5d6d78, #9fb2bd);
+  --line: light-dark(#dde7ec, #2a3843);
+  --acc: light-dark(#186f90, #67badd);      /* Petrol aus dem Logo (dunkel: Himmelblau) */
+  --acc-ink: light-dark(#fff, #0b1a22);     /* Schrift auf Akzent */
+  --acc2: light-dark(#e1f0f6, #15303d);     /* Eisblau aus dem Logo */
+  --head: light-dark(#0e2f44, #132a38);     /* tiefes Nachtblau */
+  --head-mut: #b9d6e3;
   --red: light-dark(#c4262e, #ff7676);
   --org: light-dark(#b25500, #ffb35c);
   --grn: light-dark(#23803a, #6fd08c);
@@ -54,7 +55,7 @@ a { color: var(--acc); }
   display: inline-flex; align-items: center; gap: 6px;
 }
 .badge-test {
-  background: #ffb35c; color: #1d1724; font-weight: 800; font-size: 12px; letter-spacing: .06em;
+  background: #ffb35c; color: #0e2f44; font-weight: 800; font-size: 12px; letter-spacing: .06em;
   border-radius: 6px; padding: 2px 8px;
 }
 
@@ -95,7 +96,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .dot.red { background: var(--red); } .dot.org { background: var(--org); } .dot.grn { background: var(--grn); }
 
 .btn {
-  border: 0; border-radius: 12px; background: var(--acc); color: #fff; font-weight: 700;
+  border: 0; border-radius: 12px; background: var(--acc); color: var(--acc-ink); font-weight: 700;
   padding: 10px 16px; min-height: var(--tap); cursor: pointer; text-decoration: none;
   display: inline-flex; align-items: center; justify-content: center;
 }
