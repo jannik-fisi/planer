@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { istTest } from '../lib/config'
 import { Icon } from '../components/Icon'
+import { LogoMarke } from '../components/Bausteine'
 
 const WARTEZEIT = 60 // Sekunden bis zum nächsten Code (wie in Supabase eingestellt)
 
@@ -81,6 +82,7 @@ export function Anmelden() {
       <header className="top">
         <div className="hrow">
           <span className="appn">
+            <LogoMarke />
             JuKi Planer {istTest && <span className="badge-test">TEST</span>}
           </span>
           <Link to="/status" className="hbtn" aria-label="Status und Version">
@@ -93,6 +95,11 @@ export function Anmelden() {
         </div>
       </header>
       <main className="main">
+        {schritt === 'email' && (
+          <div className="logo-gross">
+            <img src={`${import.meta.env.BASE_URL}logo.png`} alt="Logo der JuKi Paulus" width={570} height={640} />
+          </div>
+        )}
         {schritt === 'email' ? (
           <form className="card form" onSubmit={codeAnfordern} noValidate>
             <label>

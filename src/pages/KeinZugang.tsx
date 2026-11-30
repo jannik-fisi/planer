@@ -1,4 +1,5 @@
 import { useAnmeldung } from '../lib/anmeldung'
+import { LogoMarke } from '../components/Bausteine'
 
 /** Angemeldet, aber zu keiner (aktiven) Person gehörig, z. B. entfernt oder Gast-Zugang vor Etappe 3b */
 export function KeinZugang() {
@@ -7,7 +8,10 @@ export function KeinZugang() {
     <>
       <header className="top">
         <div className="hrow">
-          <span className="appn">JuKi Planer</span>
+          <span className="appn">
+            <LogoMarke />
+            JuKi Planer
+          </span>
         </div>
         <h1>Kein Zugang</h1>
         <div className="sub">{sitzung?.user.email}</div>

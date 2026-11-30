@@ -46,7 +46,10 @@ a { color: var(--acc); }
   position: sticky; top: 0; z-index: 2;
 }
 .hrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; margin-bottom: 6px; }
-.appn { font-weight: 700; color: var(--head-mut); font-size: 15px; }
+.appn { font-weight: 700; color: var(--head-mut); font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
+.logo-marke { width: 28px; height: 28px; border-radius: 50%; background: #fff; padding: 2px; flex: none; }
+.logo-gross { background: #fff; border-radius: var(--radius); border: 1px solid var(--line); padding: 14px; margin-bottom: 12px; display: flex; justify-content: center; }
+.logo-gross img { width: min(200px, 55%); height: auto; }
 .top h1 { margin: 0; font-size: 28px; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
 .top .sub { color: var(--head-mut); font-size: 14px; margin-top: 4px; }
 .hbtn {

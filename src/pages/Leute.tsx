@@ -37,6 +37,7 @@ export function Leute() {
   const [leute, setLeute] = useState<Person[] | null>(null)
   const [ladeFehler, setLadeFehler] = useState(false)
   const [sheet, setSheet] = useState(false)
+  const [bearbeiten, setBearbeiten] = useState<Person | null>(null)
   const [bestaetigen, setBestaetigen] = useState<{ id: string; art: 'entfernen' | 'zurueckziehen' } | null>(null)
   const [beschaeftigt, setBeschaeftigt] = useState<string | null>(null)
   const [meldung, zeigeMeldung] = useMeldung()
@@ -189,6 +190,9 @@ export function Leute() {
                   </div>
                   <div className="zeile-aktionen">
                     {rollenAuswahl(p)}
+                    <button className="btn sm ghost" onClick={() => setBearbeiten(p)} aria-label={`${p.name} bearbeiten`}>
+                      Bearbeiten
+                    </button>
                     <button className="btn sm ghost" disabled={beschaeftigt === p.id} onClick={() => void ausfuehren(p, 'erneut_senden')}>
                       Erneut senden
                     </button>
@@ -222,7 +226,12 @@ export function Leute() {
                   {p.angemeldetAm && <span>zuletzt angemeldet {datumKurz(p.angemeldetAm)}</span>}
                 </div>
               </div>
-              <div className="zeile-aktionen">{rollenAuswahl(p)}</div>
+              <div className="zeile-aktionen">
+                {rollenAuswahl(p)}
+                <button className="btn sm ghost" onClick={() => setBearbeiten(p)} aria-label={`${p.name} bearbeiten`}>
+                  Bearbeiten
+                </button>
+              </div>
               {bestaetigung(p)}
             </div>
           ))}
@@ -256,8 +265,84 @@ export function Leute() {
           await laden()
         }}
       />
+      <BearbeitenSheet
+        person={bearbeiten}
+        schliessen={() => setBearbeiten(null)}
+        fertig={async (text) => {
+          const warIch = bearbeiten?.id === ich.id
+          setBearbeiten(null)
+          zeigeMeldung(text)
+          await laden()
+          if (warIch) await neuLaden() // eigener Name/eigene Adresse geändert
+        }}
+      />
       {meldung}
     </>
+  )
+}
+
+function BearbeitenSheet({ person, schliessen, fertig }: { person: Person | null; schliessen: () => void; fertig: (meldung: string) => Promise<void> }) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState('')
+
+  useEffect(() => {
+    if (person) {
+      setName(person.name)
+      setEmail(person.email ?? '')
+      setFehler('')
+    }
+  }, [person])
+
+  const absenden = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!person) return
+    if (!name.trim() || !email.trim()) {
+      setFehler('Bitte Name und E-Mail-Adresse eintragen.')
+      return
+    }
+    setLaeuft(true)
+    const r = await aufruf('aendern', { person_id: person.id, name: name.trim(), email: email.trim() })
+    setLaeuft(false)
+    if (!r.ok) {
+      setFehler(r.fehler)
+      return
+    }
+    await fertig(r.meldung)
+  }
+
+  return (
+    <Sheet titel={person ? `${person.name} bearbeiten` : 'Bearbeiten'} offen={!!person} schliessen={schliessen}>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={absenden} noValidate>
+        <label>
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" />
+        </label>
+        <label>
+          E-Mail-Adresse
+          <input
+            type="email"
+            inputMode="email"
+            autoCapitalize="off"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <p className="meta" style={{ display: 'block', margin: 0 }}>
+          Mit einer neuen Adresse meldet sich die Person ab sofort an. Auf ihren Geräten bleibt sie angemeldet.
+          {person && !person.angemeldetAm && ' Danach am besten „Erneut senden“, damit die Einladung an die neue Adresse geht.'}
+        </p>
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird gespeichert …' : 'Speichern'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
   )
 }
 

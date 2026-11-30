@@ -69,3 +69,8 @@ export function useMeldung(): [ReactNode, (text: string) => void] {
 export function datumKurz(iso: string): string {
   return new Date(iso).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })
 }
+
+/** Kleines JuKi-Paulus-Logo im weißen Kreis (für den Kopfbereich) */
+export function LogoMarke() {
+  return <img className="logo-marke" src={`${import.meta.env.BASE_URL}logo-marke.png`} alt="" width={28} height={28} />
+}

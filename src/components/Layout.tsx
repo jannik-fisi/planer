@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icon'
 import { UpdateHinweis } from './UpdateHinweis'
 import { istTest } from '../lib/config'
 import { useAnmeldung } from '../lib/anmeldung'
-import { Avatar } from './Bausteine'
+import { Avatar, LogoMarke } from './Bausteine'
 
 type NavPunkt = { pfad: string; label: string; icon: IconName; nurFuer?: 'technik' | 'leitung' }
 
@@ -49,6 +49,7 @@ export function Kopf({ titel, sub, zurueck }: { titel: string; sub?: ReactNode; 
           </Link>
         ) : (
           <span className="appn">
+            <LogoMarke />
             JuKi Planer {istTest && <span className="badge-test">TEST</span>}
           </span>
         )}
