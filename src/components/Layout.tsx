@@ -8,12 +8,12 @@ import { Avatar, LogoMarke } from './Bausteine'
 
 type NavPunkt = { pfad: string; label: string; icon: IconName; nurFuer?: 'technik' | 'leitung' }
 
-// Untere Leiste wie im Prototyp: Technik nur für Technik (und Leitung), Leute nur für die Leitung
+// Untere Leiste wie im Prototyp: Technik nur für Technik (und Leitung), Mitglieder nur für die Leitung
 const navigation: NavPunkt[] = [
   { pfad: '/', label: 'Heute', icon: 'home' },
   { pfad: '/veranstaltungen', label: 'Veranstaltungen', icon: 'cal' },
   { pfad: '/technik', label: 'Technik', icon: 'box', nurFuer: 'technik' },
-  { pfad: '/leute', label: 'Leute', icon: 'users', nurFuer: 'leitung' },
+  { pfad: '/mitglieder', label: 'Mitglieder', icon: 'users', nurFuer: 'leitung' },
 ]
 
 export function Layout() {
@@ -38,7 +38,7 @@ export function Layout() {
 }
 
 /** Dunkler Kopfbereich jeder Seite */
-export function Kopf({ titel, sub, zurueck }: { titel: string; sub?: ReactNode; zurueck?: string }) {
+export function Kopf({ titel, sub, zurueck, aktionen }: { titel: string; sub?: ReactNode; zurueck?: string; aktionen?: ReactNode }) {
   const { ich } = useAnmeldung()
   return (
     <header className="top">
@@ -66,6 +66,7 @@ export function Kopf({ titel, sub, zurueck }: { titel: string; sub?: ReactNode; 
       </div>
       <h1>{titel}</h1>
       {sub && <div className="sub">{sub}</div>}
+      {aktionen && <div className="hbtn-zeile">{aktionen}</div>}
     </header>
   )
 }

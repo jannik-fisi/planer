@@ -1,10 +1,12 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { UpdateHinweis } from './components/UpdateHinweis'
 import { AnmeldungProvider, useAnmeldung } from './lib/anmeldung'
 import { Heute } from './pages/Heute'
-import { Veranstaltungen, Technik, NichtGefunden } from './pages/Platzhalter'
-import { Leute } from './pages/Leute'
+import { Technik, NichtGefunden } from './pages/Platzhalter'
+import { Veranstaltungen } from './pages/Veranstaltungen'
+import { VeranstaltungDetail } from './pages/VeranstaltungDetail'
+import { Mitglieder } from './pages/Mitglieder'
 import { Profil } from './pages/Profil'
 import { Status } from './pages/Status'
 import { Anmelden } from './pages/Anmelden'
@@ -41,8 +43,11 @@ function Seiten() {
       <Route element={<Layout />}>
         <Route index element={<Heute />} />
         <Route path="veranstaltungen" element={<Veranstaltungen />} />
+        <Route path="veranstaltungen/:id" element={<VeranstaltungDetail />} />
         <Route path="technik" element={<Technik />} />
-        <Route path="leute" element={<Leute />} />
+        <Route path="mitglieder" element={<Mitglieder />} />
+        {/* alte Adresse (vor der Umbenennung) leitet weiter */}
+        <Route path="leute" element={<Navigate to="/mitglieder" replace />} />
         <Route path="profil" element={<Profil />} />
         <Route path="status" element={<Status />} />
         <Route path="*" element={<NichtGefunden />} />

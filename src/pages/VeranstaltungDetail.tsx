@@ -1,0 +1,764 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Kopf, KommtNoch } from '../components/Layout'
+import { Avatar, Sheet, useMeldung } from '../components/Bausteine'
+import { AufgabeSheet, AufgabeZeile, personName, type Ergebnis } from '../components/Veranstaltung'
+import { useAnmeldung } from '../lib/anmeldung'
+import { supabase } from '../lib/supabase'
+import {
+  SICHTBARKEIT,
+  TECHNIK_STATUS,
+  abstandText,
+  darfVerwalten,
+  datumKurz,
+  fehlerText,
+  heute,
+  plusTage,
+  tageBis,
+  useDaten,
+  type Daten,
+  type IchKurz,
+  type Sichtbarkeit,
+  type Veranstaltung,
+} from '../lib/daten'
+
+type Reiter = 'aufgaben' | 'technik' | 'dateien' | 'wer'
+
+export function VeranstaltungDetail() {
+  const { id } = useParams()
+  const { ich } = useAnmeldung()
+  const { daten, fehler, laden } = useDaten()
+  const [reiter, setReiter] = useState<Reiter>('aufgaben')
+  const [aufgabeId, setAufgabeId] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<null | 'zeitplan' | 'bearbeiten' | 'neu' | 'eingeladene'>(null)
+  const [meldung, zeigeMeldung] = useMeldung()
+  const ort = useLocation()
+
+  // Meldung vom Anlegen („Angelegt mit 8 Aufgaben …“) hier anzeigen
+  useEffect(() => {
+    const m = (ort.state as { meldung?: string } | null)?.meldung
+    if (m) zeigeMeldung(m)
+  }, [ort.state, zeigeMeldung])
+
+  if (!ich) return null
+  const v = daten?.veranstaltungen.find((x) => x.id === id)
+
+  if (!daten || !v) {
+    return (
+      <>
+        <Kopf titel="Veranstaltung" zurueck="/veranstaltungen" />
+        <main className="main">
+          {fehler ? (
+            <div className="card note" role="alert">
+              <b>Konnte nicht geladen werden.</b>
+              <button className="btn ghost wide" onClick={() => void laden()}>
+                Nochmal versuchen
+              </button>
+            </div>
+          ) : !daten ? (
+            <div className="card empty">Wird geladen …</div>
+          ) : (
+            <div className="card empty">
+              Diese Veranstaltung gibt es nicht (mehr), oder du kannst sie nicht sehen. <Link to="/veranstaltungen">Zur Übersicht</Link>
+            </div>
+          )}
+        </main>
+      </>
+    )
+  }
+
+  const verwalten = darfVerwalten(v, ich)
+  const technik = daten.technik.get(v.id)
+  const zeitplanRecht = verwalten || (ich.istTechnik && !!technik)
+  const vorbei = tageBis(v.datum) < 0
+  const offeneAufgaben = daten.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.erledigtAm).length
+
+  const ausfuehren = (p: Promise<Ergebnis>) => {
+    void p.then(async (r) => {
+      zeigeMeldung(r.text)
+      await laden()
+    })
+  }
+  const nachAenderung = async (text: string) => {
+    if (text) zeigeMeldung(text)
+    await laden()
+  }
+
+  const sub = [datumKurz(v.datum), abstandText(v.datum), v.leitungId ? `Leitung: ${personName(daten, v.leitungId)}` : 'ohne Leitung', vorbei ? 'Archiv' : '', v.sichtbarkeit !== 'alle' ? SICHTBARKEIT[v.sichtbarkeit] : '']
+    .filter(Boolean)
+    .join(' · ')
+
+  return (
+    <>
+      <Kopf
+        titel={v.titel}
+        sub={sub}
+        zurueck="/veranstaltungen"
+        aktionen={
+          verwalten && (
+            <button className="hbtn" onClick={() => setSheet('bearbeiten')}>
+              Bearbeiten
+            </button>
+          )
+        }
+      />
+      <main className="main">
+        <OrtUndZeitplan v={v} d={daten} darf={zeitplanRecht && !vorbei} bearbeiten={() => setSheet('zeitplan')} />
+
+        {v.art === 'anfrage' && (v.anfrageVon || v.anfrageNotiz) && (
+          <div className="card note">
+            <b>Anfrage</b>
+            {v.anfrageVon && <div className="meta">{v.anfrageVon}</div>}
+            {v.anfrageNotiz && <p style={{ whiteSpace: 'pre-wrap' }}>{v.anfrageNotiz}</p>}
+          </div>
+        )}
+
+        <div className="seg" role="tablist">
+          {(
+            [
+              ['aufgaben', `Aufgaben ${offeneAufgaben}`],
+              ['technik', 'Technik'],
+              ['dateien', 'Dateien'],
+              ['wer', "Wer macht's"],
+            ] as [Reiter, string][]
+          ).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={reiter === k} className={reiter === k ? 'on' : ''} onClick={() => setReiter(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+
+        {reiter === 'aufgaben' && (
+          <AufgabenReiter v={v} d={daten} ich={ich} oeffnen={(a) => setAufgabeId(a.id)} ausfuehren={ausfuehren} neu={() => setSheet('neu')} />
+        )}
+        {reiter === 'technik' && (
+          <>
+            {technik ? (
+              <div className="card note">
+                <div className="tbar">
+                  <b>Technik-Anfrage</b>
+                  <span className={`chip ${TECHNIK_STATUS[technik.status][0]}`}>{TECHNIK_STATUS[technik.status][1]}</span>
+                </div>
+                {technik.zustaendigId && <p className="meta">{personName(daten, technik.zustaendigId)} kümmert sich</p>}
+              </div>
+            ) : (
+              <div className="card empty">Für diese Veranstaltung ist noch keine Technik angefragt.</div>
+            )}
+            <KommtNoch etappe={5} was="Technik anfragen, annehmen und planen, Techniker vor Ort, Packliste und Leih-Protokoll." />
+          </>
+        )}
+        {reiter === 'dateien' && <KommtNoch etappe={4} was="Im nächsten Schritt (4b): Dateien als Link (OneDrive/SharePoint) an Veranstaltung und Konzept." />}
+        {reiter === 'wer' && <WerMachtWas v={v} d={daten} ich={ich} geaendert={nachAenderung} eingeladeneAendern={() => setSheet('eingeladene')} />}
+      </main>
+
+      <AufgabeSheet
+        aufgabe={daten.aufgaben.find((a) => a.id === aufgabeId) ?? null}
+        d={daten}
+        ich={ich}
+        schliessen={() => setAufgabeId(null)}
+        fertig={async (text) => {
+          if (text) setAufgabeId(null)
+          await nachAenderung(text)
+        }}
+      />
+      <ZeitplanSheet offen={sheet === 'zeitplan'} v={v} d={daten} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
+      <BearbeitenSheet offen={sheet === 'bearbeiten'} v={v} d={daten} ich={ich} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
+      <NeueAufgabeSheet offen={sheet === 'neu'} v={v} d={daten} ich={ich} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
+      <EingeladeneSheet offen={sheet === 'eingeladene'} v={v} d={daten} schliessen={() => setSheet(null)} fertig={async (t) => { setSheet(null); await nachAenderung(t) }} />
+      {meldung}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+
+function OrtUndZeitplan({ v, d, darf, bearbeiten }: { v: Veranstaltung; d: Daten; darf: boolean; bearbeiten: () => void }) {
+  const punkte = d.zeitplan.filter((z) => z.veranstaltungId === v.id)
+  return (
+    <div className="card note">
+      <div className="tbar">
+        <b>{v.ort || 'Ort noch offen'}</b>
+        {darf && (
+          <button className="btn sm ghost" onClick={bearbeiten}>
+            Zeitplan bearbeiten
+          </button>
+        )}
+      </div>
+      <div style={{ marginTop: 6 }}>
+        {punkte.length ? (
+          punkte.map((z) => (
+            <div className="pl" key={z.id}>
+              <b>{z.uhrzeit}</b>
+              <span>{z.was}</span>
+            </div>
+          ))
+        ) : (
+          <p className="meta" style={{ display: 'block', margin: 0 }}>
+            Noch kein Zeitplan{darf ? '.' : '. Die Leitung trägt ihn ein.'}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function AufgabenReiter({
+  v,
+  d,
+  ich,
+  oeffnen,
+  ausfuehren,
+  neu,
+}: {
+  v: Veranstaltung
+  d: Daten
+  ich: IchKurz
+  oeffnen: Parameters<typeof AufgabeZeile>[0]['oeffnen']
+  ausfuehren: (p: Promise<Ergebnis>) => void
+  neu: () => void
+}) {
+  const verwalten = darfVerwalten(v, ich)
+  const alle = d.aufgaben.filter((a) => a.veranstaltungId === v.id)
+  const frei = alle.filter((a) => !a.personId && !a.gemeindeId && !a.erledigtAm)
+  const rest = alle.filter((a) => a.personId || a.gemeindeId || a.erledigtAm)
+  const zeile = (a: (typeof alle)[number]) => <AufgabeZeile key={a.id} a={a} d={d} ich={ich} oeffnen={oeffnen} ausfuehren={ausfuehren} />
+
+  return (
+    <>
+      {v.helfendeGesucht && <HelfendeKarte v={v} d={d} ich={ich} ausfuehren={ausfuehren} />}
+      {verwalten && (
+        <button className="btn ghost wide" style={{ margin: 0 }} onClick={neu}>
+          + Aufgabe hinzufügen
+        </button>
+      )}
+      {frei.length > 0 && (
+        <>
+          <h3>Sucht noch jemanden · {frei.length}</h3>
+          <div className="card">{frei.map(zeile)}</div>
+        </>
+      )}
+      <h3>Verteilt</h3>
+      <div className="card">{rest.length ? rest.map(zeile) : <div className="empty">Noch nichts verteilt</div>}</div>
+      {!verwalten && (
+        <p className="meta hinweis-text">Aufgaben verteilen und Deadlines ändern kann die Veranstaltungsleitung. Tipp auf eine Aufgabe für Kommentare.</p>
+      )}
+    </>
+  )
+}
+
+function HelfendeKarte({ v, d, ich, ausfuehren }: { v: Veranstaltung; d: Daten; ich: IchKurz; ausfuehren: (p: Promise<Ergebnis>) => void }) {
+  const leute = d.helfende.filter((h) => h.veranstaltungId === v.id)
+  const dabei = leute.some((h) => h.personId === ich.id)
+  const gesucht = v.helfendeGesucht ?? 0
+  const voll = leute.length >= gesucht
+  const umschalten = async (): Promise<Ergebnis> => {
+    const { error } = dabei
+      ? await supabase.from('helfende').delete().eq('veranstaltung_id', v.id).eq('person_id', ich.id)
+      : await supabase.from('helfende').insert({ veranstaltung_id: v.id })
+    if (error) return { ok: false, text: fehlerText(error) }
+    if (dabei) return { ok: true, text: 'Ausgetragen.' }
+    return { ok: true, text: leute.length + 1 >= gesucht ? 'Eingetragen. Damit sind alle Plätze voll.' : 'Eingetragen. Danke!' }
+  }
+  return (
+    <div className="card note">
+      <div className="tbar">
+        <b>Helfende gesucht</b>
+        <span className={`chip ${voll ? 'grn' : 'acc'}`}>
+          {leute.length} von {gesucht}
+        </span>
+      </div>
+      <div className="avs" style={{ marginTop: 8 }}>
+        {leute.map((h) => (
+          <Avatar key={h.personId} id={h.personId} name={personName(d, h.personId)} />
+        ))}
+        {Array.from({ length: Math.max(gesucht - leute.length, 0) }, (_, i) => (
+          <Avatar key={`frei${i}`} frei />
+        ))}
+      </div>
+      <p className="meta" style={{ display: 'block' }}>
+        {voll ? 'Voll. Die Anfrage sehen jetzt nur noch die Eingetragenen.' : 'Für alle sichtbar, bis genug Leute dabei sind.'}
+      </p>
+      {(dabei || !voll) && (
+        <button className={`btn wide${dabei ? ' ghost' : ''}`} onClick={() => ausfuehren(umschalten())}>
+          {dabei ? 'Austragen' : 'Ich bin dabei'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function WerMachtWas({
+  v,
+  d,
+  ich,
+  geaendert,
+  eingeladeneAendern,
+}: {
+  v: Veranstaltung
+  d: Daten
+  ich: IchKurz
+  geaendert: (text: string) => Promise<void>
+  eingeladeneAendern: () => void
+}) {
+  const verwalten = darfVerwalten(v, ich)
+  const [laeuft, setLaeuft] = useState(false)
+  const auf = d.aufgaben.filter((a) => a.veranstaltungId === v.id)
+  const vorOrt = d.vorOrt.filter((o) => o.veranstaltungId === v.id).map((o) => o.personId)
+  const helfend = d.helfende.filter((h) => h.veranstaltungId === v.id).map((h) => h.personId)
+  const eingeladen = d.eingeladene.filter((e) => e.veranstaltungId === v.id).map((e) => e.personId)
+  const leute = [...new Set([v.leitungId, ...auf.map((a) => a.personId), ...vorOrt, ...helfend].filter((x): x is string => !!x))]
+  const gemeinden = [...new Set(auf.map((a) => a.gemeindeId).filter((x): x is string => !!x))]
+
+  const leitungAendern = async (neu: string) => {
+    const warIch = v.leitungId === ich.id
+    if (warIch && !ich.istLeitung && !window.confirm('Danach kannst du hier keine Aufgaben mehr verteilen. Trotzdem abgeben?')) return
+    setLaeuft(true)
+    const { error } = await supabase.from('veranstaltungen').update({ leitung_id: neu }).eq('id', v.id)
+    setLaeuft(false)
+    await geaendert(error ? fehlerText(error) : `${personName(d, neu)} leitet jetzt.`)
+  }
+
+  return (
+    <>
+      <div className="card">
+        <div className="row">
+          <div className="grow">
+            <span className="t">Veranstaltungsleitung</span>
+            <div className="meta">Hat den Überblick, verteilt Aufgaben und bekommt die Hinweise</div>
+          </div>
+          {verwalten ? (
+            <select
+              style={{ width: 'auto', maxWidth: '45%' }}
+              aria-label="Veranstaltungsleitung"
+              value={v.leitungId ?? ''}
+              disabled={laeuft}
+              onChange={(e) => void leitungAendern(e.target.value)}
+            >
+              {!v.leitungId && <option value="">niemand</option>}
+              {[...d.personen.values()]
+                .filter((p) => !p.entfernt || p.id === v.leitungId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+          ) : (
+            v.leitungId && <Avatar id={v.leitungId} name={personName(d, v.leitungId)} />
+          )}
+        </div>
+        <div className="row">
+          <div className="grow">
+            <span className="t">Sichtbar für</span>
+            {v.sichtbarkeit === 'eingeladene' && (
+              <div className="meta">
+                Eingeladen: {eingeladen.map((p) => personName(d, p)).join(', ') || 'niemand'}, dazu alle mit einer Aufgabe
+              </div>
+            )}
+          </div>
+          {v.sichtbarkeit === 'eingeladene' && verwalten ? (
+            <button className="btn sm ghost" onClick={eingeladeneAendern}>
+              Ändern
+            </button>
+          ) : (
+            <span className="chip acc">{SICHTBARKEIT[v.sichtbarkeit]}</span>
+          )}
+        </div>
+      </div>
+
+      <h3>Wer macht was</h3>
+      <div className="card">
+        {leute.map((p) => {
+          const rollen = [p === v.leitungId && 'Leitung', vorOrt.includes(p) && 'Technik vor Ort', helfend.includes(p) && 'hilft mit'].filter(Boolean)
+          const ihre = auf.filter((a) => a.personId === p)
+          return (
+            <div className="row" style={{ alignItems: 'flex-start' }} key={p}>
+              <Avatar id={p} name={personName(d, p)} />
+              <div className="grow">
+                <span className="t">
+                  {personName(d, p)}
+                  {p === ich.id && ' (du)'}
+                  {rollen.length > 0 && <span className="meta" style={{ display: 'inline' }}> · {rollen.join(' · ')}</span>}
+                </span>
+                <div className="meta" style={{ display: 'block' }}>
+                  {ihre.length
+                    ? ihre.map((a) => (
+                        <div key={a.id}>
+                          {a.erledigtAm ? '✓ ' : ''}
+                          {a.titel}
+                        </div>
+                      ))
+                    : 'Keine Aufgaben'}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+        {gemeinden.map((g) => (
+          <div className="row" style={{ alignItems: 'flex-start' }} key={g}>
+            <Avatar id={g} name={d.gemeinden.get(g) ?? 'Gast'} />
+            <div className="grow">
+              <span className="t">
+                {d.gemeinden.get(g) ?? 'Gemeinde'} <span className="meta" style={{ display: 'inline' }}>· Gast</span>
+              </span>
+              <div className="meta" style={{ display: 'block' }}>
+                {auf
+                  .filter((a) => a.gemeindeId === g)
+                  .map((a) => (
+                    <div key={a.id}>
+                      {a.erledigtAm ? '✓ ' : ''}
+                      {a.titel}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        ))}
+        {!leute.length && !gemeinden.length && <div className="empty">Noch niemand eingeteilt.</div>}
+      </div>
+      <p className="meta hinweis-text">Gäste anderer Gemeinden einladen kommt später (Gast-Codes).</p>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Formulare
+// ---------------------------------------------------------------------------
+
+type SheetProps = { offen: boolean; v: Veranstaltung; d: Daten; schliessen: () => void; fertig: (text: string) => Promise<void> }
+
+const BAUSTEINE = ['Aufbau', 'Probe', 'Einlass', 'Beginn', 'Ende', 'Abbau']
+
+function ZeitplanSheet({ offen, v, d, schliessen, fertig }: SheetProps) {
+  const [ort, setOrt] = useState('')
+  const [zeilen, setZeilen] = useState<{ uhrzeit: string; was: string }[]>([])
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  useEffect(() => {
+    if (!offen) return
+    setOrt(v.ort)
+    setZeilen(d.zeitplan.filter((z) => z.veranstaltungId === v.id).map((z) => ({ uhrzeit: z.uhrzeit, was: z.was })))
+    setFehler('')
+  }, [offen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const baustein = (was: string) => {
+    const letzte = zeilen[zeilen.length - 1]?.uhrzeit
+    let zeit = '18:00'
+    if (letzte && /^\d\d:\d\d$/.test(letzte)) zeit = String(Math.min(23, Number(letzte.slice(0, 2)) + 1)).padStart(2, '0') + letzte.slice(2)
+    setZeilen([...zeilen, { uhrzeit: zeit, was }])
+  }
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    const gueltig = zeilen.filter((z) => z.was.trim() && z.uhrzeit)
+    setLaeuft(true)
+    // Ort ändern (Technik darf bei Anfragen nur den Ort), dann Zeitplan komplett ersetzen
+    if (ort.trim() !== v.ort) {
+      const { error } = await supabase.from('veranstaltungen').update({ ort: ort.trim() || 'Pauluskirche' }).eq('id', v.id)
+      if (error) {
+        setLaeuft(false)
+        return setFehler(fehlerText(error))
+      }
+    }
+    const weg = await supabase.from('zeitplan_punkte').delete().eq('veranstaltung_id', v.id)
+    const neu = gueltig.length
+      ? await supabase.from('zeitplan_punkte').insert(gueltig.map((z) => ({ veranstaltung_id: v.id, uhrzeit: z.uhrzeit, was: z.was.trim() })))
+      : { error: null }
+    setLaeuft(false)
+    if (weg.error || neu.error) return setFehler(fehlerText(weg.error ?? neu.error))
+    await fertig('Zeitplan gespeichert. Alle Beteiligten sehen ihn hier.')
+  }
+
+  return (
+    <Sheet titel="Ort und Zeitplan" offen={offen} schliessen={schliessen}>
+      <p className="meta" style={{ display: 'block' }}>
+        Nur die groben Zeiten. Der genaue Ablauf steht in eurem Ablauf-Dokument.
+      </p>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern}>
+        <label>
+          Ort
+          <input value={ort} onChange={(e) => setOrt(e.target.value)} maxLength={120} />
+        </label>
+        {zeilen.map((z, i) => (
+          <div className="prow" key={i}>
+            <input
+              type="time"
+              value={z.uhrzeit}
+              aria-label="Uhrzeit"
+              onChange={(e) => setZeilen(zeilen.map((x, k) => (k === i ? { ...x, uhrzeit: e.target.value } : x)))}
+            />
+            <input value={z.was} aria-label="Was passiert" maxLength={80} onChange={(e) => setZeilen(zeilen.map((x, k) => (k === i ? { ...x, was: e.target.value } : x)))} />
+            <button type="button" className="btn sm no" aria-label="Zeile löschen" onClick={() => setZeilen(zeilen.filter((_, k) => k !== i))}>
+              ×
+            </button>
+          </div>
+        ))}
+        <div className="chips">
+          {BAUSTEINE.map((b) => (
+            <button type="button" key={b} onClick={() => baustein(b)}>
+              + {b}
+            </button>
+          ))}
+        </div>
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird gespeichert …' : 'Speichern'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+function BearbeitenSheet({ offen, v, d, ich, schliessen, fertig }: SheetProps & { ich: IchKurz }) {
+  const navigate = useNavigate()
+  const [titel, setTitel] = useState('')
+  const [datum, setDatum] = useState('')
+  const [sicht, setSicht] = useState<Sichtbarkeit>('alle')
+  const [mit, setMit] = useState(true)
+  const [loeschen, setLoeschen] = useState(false)
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  useEffect(() => {
+    if (!offen) return
+    setTitel(v.titel)
+    setDatum(v.datum)
+    setSicht(v.sichtbarkeit)
+    setMit(true)
+    setLoeschen(false)
+    setFehler('')
+  }, [offen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const offeneAufgaben = d.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.erledigtAm).length
+  const verschoben = datum && datum !== v.datum ? Math.round((new Date(datum + 'T12:00').getTime() - new Date(v.datum + 'T12:00').getTime()) / 864e5) : 0
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!titel.trim() || !datum) return setFehler('Bitte Name und Datum eintragen.')
+    setLaeuft(true)
+    if (titel.trim() !== v.titel || sicht !== v.sichtbarkeit) {
+      const { error } = await supabase.from('veranstaltungen').update({ titel: titel.trim(), sichtbarkeit: sicht }).eq('id', v.id)
+      if (error) {
+        setLaeuft(false)
+        return setFehler(fehlerText(error))
+      }
+    }
+    if (verschoben) {
+      const { error } = await supabase.rpc('veranstaltung_verschieben', { p_id: v.id, p_datum: datum, p_deadlines_mit: mit })
+      if (error) {
+        setLaeuft(false)
+        return setFehler(fehlerText(error))
+      }
+    }
+    setLaeuft(false)
+    await fertig(verschoben && mit && offeneAufgaben ? 'Gespeichert. Die offenen Deadlines sind mitgewandert.' : 'Gespeichert.')
+  }
+
+  const weg = async () => {
+    setLaeuft(true)
+    const { error } = await supabase.from('veranstaltungen').delete().eq('id', v.id)
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    navigate('/veranstaltungen', { replace: true })
+  }
+
+  return (
+    <Sheet titel="Veranstaltung bearbeiten" offen={offen} schliessen={schliessen}>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern} noValidate>
+        <label>
+          Name
+          <input value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={120} />
+        </label>
+        <div className="two">
+          <label>
+            Datum
+            <input type="date" value={datum} onChange={(e) => setDatum(e.target.value)} />
+          </label>
+          <label>
+            Sichtbar für
+            <select value={sicht} onChange={(e) => setSicht(e.target.value as Sichtbarkeit)}>
+              {(Object.keys(SICHTBARKEIT) as Sichtbarkeit[])
+                .filter((k) => k !== 'technik' || ich.istTechnik || ich.istLeitung || v.sichtbarkeit === 'technik')
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {SICHTBARKEIT[k]}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </div>
+        {verschoben !== 0 && offeneAufgaben > 0 && (
+          <label className="cb">
+            <input type="checkbox" checked={mit} onChange={(e) => setMit(e.target.checked)} />
+            {offeneAufgaben} offene Deadlines um {Math.abs(verschoben)} {Math.abs(verschoben) === 1 ? 'Tag' : 'Tage'} {verschoben > 0 ? 'nach hinten' : 'nach vorne'} schieben
+          </label>
+        )}
+        {sicht === 'eingeladene' && v.sichtbarkeit !== 'eingeladene' && (
+          <p className="meta" style={{ display: 'block', margin: 0 }}>
+            Danach unter „Wer macht's“ auswählen, wer eingeladen ist.
+          </p>
+        )}
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird gespeichert …' : 'Speichern'}
+        </button>
+        {loeschen ? (
+          <div className="bestaetigen">
+            „{v.titel}“ wirklich löschen? Alle Aufgaben, Kommentare und der Zeitplan sind dann weg. Das lässt sich nicht rückgängig
+            machen.
+            <div className="act2" style={{ marginTop: 8 }}>
+              <button type="button" className="btn no sm" disabled={laeuft} onClick={() => void weg()}>
+                Ja, löschen
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => setLoeschen(false)}>
+                Abbrechen
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn no" onClick={() => setLoeschen(true)}>
+            Veranstaltung löschen
+          </button>
+        )}
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+function NeueAufgabeSheet({ offen, v, d, ich, schliessen, fertig }: SheetProps & { ich: IchKurz }) {
+  const [titel, setTitel] = useState('')
+  const [person, setPerson] = useState('')
+  const [faellig, setFaellig] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  useEffect(() => {
+    if (!offen) return
+    setTitel('')
+    setPerson('')
+    const vorschlag = plusTage(heute(), 7)
+    setFaellig(vorschlag < v.datum ? vorschlag : v.datum < heute() ? heute() : v.datum)
+    setFehler('')
+  }, [offen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const speichern = async (e: FormEvent, nochEine = false) => {
+    e.preventDefault()
+    if (!titel.trim()) return setFehler('Schreib zuerst, was zu tun ist.')
+    if (!faellig) return setFehler('Bitte eine Deadline eintragen.')
+    setLaeuft(true)
+    const { error } = await supabase
+      .from('aufgaben')
+      .insert({ veranstaltung_id: v.id, titel: titel.trim(), person_id: person || null, faellig_am: faellig })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    if (nochEine) {
+      setTitel('')
+      setPerson('')
+      setFehler('')
+      await fertig('')
+      return
+    }
+    await fertig(person ? `Hinzugefügt. ${d.personen.get(person)?.name} ist zuständig.` : 'Hinzugefügt. Sucht noch jemanden.')
+  }
+
+  return (
+    <Sheet titel="Neue Aufgabe" offen={offen} schliessen={schliessen}>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={(e) => void speichern(e)} noValidate>
+        <label>
+          Was ist zu tun?
+          <input value={titel} onChange={(e) => setTitel(e.target.value)} placeholder="z. B. Deko besorgen" maxLength={120} />
+        </label>
+        <div className="two">
+          <label>
+            Zuständig
+            <select value={person} onChange={(e) => setPerson(e.target.value)}>
+              <option value="">Noch offen</option>
+              {[...d.personen.values()]
+                .filter((p) => !p.entfernt)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id === ich.id ? `${p.name} (du)` : p.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Deadline
+            <input type="date" value={faellig} onChange={(e) => setFaellig(e.target.value)} />
+          </label>
+        </div>
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          Hinzufügen
+        </button>
+        <button type="button" className="btn ghost" disabled={laeuft} onClick={(e) => void speichern(e, true)}>
+          Hinzufügen und noch eine
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+function EingeladeneSheet({ offen, v, d, schliessen, fertig }: SheetProps) {
+  const [auswahl, setAuswahl] = useState<string[]>([])
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const vorher = d.eingeladene.filter((e) => e.veranstaltungId === v.id).map((e) => e.personId)
+
+  useEffect(() => {
+    if (!offen) return
+    setAuswahl(vorher)
+    setFehler('')
+  }, [offen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    setLaeuft(true)
+    const neu = auswahl.filter((p) => !vorher.includes(p))
+    const raus = vorher.filter((p) => !auswahl.includes(p))
+    const a = neu.length ? await supabase.from('veranstaltung_eingeladene').insert(neu.map((p) => ({ veranstaltung_id: v.id, person_id: p }))) : { error: null }
+    const b = raus.length ? await supabase.from('veranstaltung_eingeladene').delete().eq('veranstaltung_id', v.id).in('person_id', raus) : { error: null }
+    setLaeuft(false)
+    if (a.error || b.error) return setFehler(fehlerText(a.error ?? b.error))
+    await fertig('Gespeichert.')
+  }
+
+  return (
+    <Sheet titel="Wer ist eingeladen?" offen={offen} schliessen={schliessen}>
+      <p className="meta" style={{ display: 'block' }}>
+        Wer eine Aufgabe bekommt, sieht die Veranstaltung automatisch.
+      </p>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern}>
+        {[...d.personen.values()]
+          .filter((p) => !p.entfernt)
+          .map((p) => (
+            <label className="cb" key={p.id}>
+              <input
+                type="checkbox"
+                checked={auswahl.includes(p.id)}
+                onChange={(e) => setAuswahl(e.target.checked ? [...auswahl, p.id] : auswahl.filter((x) => x !== p.id))}
+              />
+              {p.name}
+            </label>
+          ))}
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          Speichern
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}

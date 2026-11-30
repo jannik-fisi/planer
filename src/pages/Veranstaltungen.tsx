@@ -1,0 +1,421 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Kopf } from '../components/Layout'
+import { Sheet, useMeldung } from '../components/Bausteine'
+import { VeranstaltungKarte } from '../components/Veranstaltung'
+import { useAnmeldung } from '../lib/anmeldung'
+import { supabase } from '../lib/supabase'
+import {
+  SICHTBARKEIT,
+  datumLang,
+  fehlerText,
+  heute,
+  isoVon,
+  ladeVorlagen,
+  plusTage,
+  useDaten,
+  type Daten,
+  type Sichtbarkeit,
+  type Veranstaltung,
+  type Vorlage,
+} from '../lib/daten'
+
+// Filter und Ansicht werden auf dem Gerät gemerkt (kann in seltenen Fällen fehlen, z. B. im privaten Modus)
+const merken = (k: string, w: string) => {
+  try {
+    localStorage.setItem(`juki.${k}`, w)
+  } catch {
+    /* egal */
+  }
+}
+const gemerkt = (k: string, standard: string) => {
+  try {
+    return localStorage.getItem(`juki.${k}`) ?? standard
+  } catch {
+    return standard
+  }
+}
+
+type Filter = { key: string; label: string; liste: Veranstaltung[] }
+
+function filterListe(d: Daten, ichId: string, technikSicht: boolean): Filter[] {
+  const h = heute()
+  const aktuell = d.veranstaltungen.filter((v) => v.datum >= h)
+  const archiv = d.veranstaltungen.filter((v) => v.datum < h).reverse()
+  if (!technikSicht) {
+    return [
+      { key: 'alle', label: 'Aktuell', liste: aktuell },
+      { key: 'archiv', label: 'Archiv', liste: archiv },
+    ]
+  }
+  return [
+    { key: 'alle', label: 'Alle', liste: aktuell },
+    { key: 'juki', label: 'JuKi', liste: aktuell.filter((v) => v.art === 'juki') },
+    { key: 'anfragen', label: 'Anfragen', liste: aktuell.filter((v) => v.art === 'anfrage') },
+    {
+      key: 'offen',
+      label: 'Offen',
+      liste: aktuell.filter((v) => ['angefragt', 'angenommen'].includes(d.technik.get(v.id)?.status ?? '')),
+    },
+    {
+      key: 'mine',
+      label: 'Meine Einsätze',
+      liste: aktuell.filter((v) => d.vorOrt.some((o) => o.veranstaltungId === v.id && o.personId === ichId)),
+    },
+    { key: 'archiv', label: 'Archiv', liste: archiv },
+  ]
+}
+
+export function Veranstaltungen() {
+  const { ich } = useAnmeldung()
+  const { daten, fehler, laden } = useDaten()
+  const [ansicht, setAnsicht] = useState(() => gemerkt('ansicht', 'liste'))
+  const [filter, setFilter] = useState(() => gemerkt('filter', 'alle'))
+  const [anlegen, setAnlegen] = useState(false)
+  const [monat, setMonat] = useState(() => heute().slice(0, 7))
+  const [tag, setTag] = useState<string | null>(null)
+  const [meldung, zeigeMeldung] = useMeldung()
+  const navigate = useNavigate()
+
+  if (!ich) return null
+  const technikSicht = ich.istTechnik || ich.istLeitung
+  const filterL = daten ? filterListe(daten, ich.id, technikSicht) : []
+  const aktiv = filterL.find((f) => f.key === filter) ?? filterL[0]
+
+  return (
+    <>
+      <Kopf titel="Veranstaltungen" sub="Alles, was du sehen darfst" />
+      <main className="main">
+        <div className="seg seg2" style={{ marginTop: 0 }}>
+          {[
+            ['liste', 'Liste'],
+            ['kalender', 'Kalender'],
+          ].map(([k, l]) => (
+            <button
+              key={k}
+              className={ansicht === k ? 'on' : ''}
+              aria-pressed={ansicht === k}
+              onClick={() => {
+                setAnsicht(k)
+                merken('ansicht', k)
+              }}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        <button className="btn wide" style={{ margin: '0 0 14px' }} onClick={() => setAnlegen(true)}>
+          + Neue Veranstaltung
+        </button>
+
+        {fehler && (
+          <div className="card note" role="alert">
+            <b>Konnte nicht geladen werden.</b>
+            <button className="btn ghost wide" onClick={() => void laden()}>
+              Nochmal versuchen
+            </button>
+          </div>
+        )}
+        {!daten && !fehler && <div className="card empty">Wird geladen …</div>}
+
+        {daten && ansicht === 'kalender' && (
+          <Kalender d={daten} monat={monat} setMonat={setMonat} tag={tag} setTag={setTag} />
+        )}
+
+        {daten && ansicht !== 'kalender' && aktiv && (
+          <>
+            <div className="chips" role="toolbar" aria-label="Filter">
+              {filterL.map((f) => (
+                <button
+                  key={f.key}
+                  className={aktiv.key === f.key ? 'on' : ''}
+                  aria-pressed={aktiv.key === f.key}
+                  onClick={() => {
+                    setFilter(f.key)
+                    merken('filter', f.key)
+                  }}
+                >
+                  {f.label} {f.liste.length}
+                </button>
+              ))}
+            </div>
+            {aktiv.key === 'archiv' && (
+              <p className="meta hinweis-text" style={{ marginTop: 0 }}>
+                Vergangene Veranstaltungen, die neuesten zuerst.
+              </p>
+            )}
+            {aktiv.liste.map((v) => (
+              <VeranstaltungKarte key={v.id} v={v} d={daten} />
+            ))}
+            {!aktiv.liste.length && <div className="card empty">Hier ist gerade nichts.</div>}
+          </>
+        )}
+      </main>
+
+      {daten && (
+        <AnlegenSheet
+          offen={anlegen}
+          d={daten}
+          vorschlagDatum={tag && tag >= heute() ? tag : null}
+          schliessen={() => setAnlegen(false)}
+          fertig={(id, text) => {
+            setAnlegen(false)
+            zeigeMeldung(text)
+            navigate(`/veranstaltungen/${id}`, { state: { meldung: text } })
+          }}
+        />
+      )}
+      {meldung}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Kalender
+// ---------------------------------------------------------------------------
+
+function Kalender({
+  d,
+  monat,
+  setMonat,
+  tag,
+  setTag,
+}: {
+  d: Daten
+  monat: string
+  setMonat: (m: string) => void
+  tag: string | null
+  setTag: (t: string | null) => void
+}) {
+  const [j, m] = monat.split('-').map(Number)
+  const erster = new Date(j, m - 1, 1, 12)
+  const start = new Date(erster)
+  start.setDate(1 - ((erster.getDay() + 6) % 7)) // Montag davor
+  const letzter = new Date(j, m, 0, 12)
+  const ende = new Date(letzter)
+  ende.setDate(letzter.getDate() + (6 - ((letzter.getDay() + 6) % 7)))
+  const h = heute()
+
+  const proTag = useMemo(() => {
+    const map = new Map<string, Veranstaltung[]>()
+    for (const v of d.veranstaltungen) map.set(v.datum, [...(map.get(v.datum) ?? []), v])
+    return map
+  }, [d])
+
+  const tage: string[] = []
+  for (const x = new Date(start); x <= ende; x.setDate(x.getDate() + 1)) tage.push(isoVon(x))
+  const blaettern = (n: number) => setMonat(isoVon(new Date(j, m - 1 + n, 1, 12)).slice(0, 7))
+
+  return (
+    <>
+      <div className="mnav">
+        <button onClick={() => blaettern(-1)} aria-label="Vorheriger Monat">
+          ‹
+        </button>
+        <b>{erster.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
+        <button onClick={() => blaettern(1)} aria-label="Nächster Monat">
+          ›
+        </button>
+      </div>
+      <div className="kal">
+        {['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => (
+          <span className="wd" key={w}>
+            {w}
+          </span>
+        ))}
+        {tage.map((t) => {
+          const anzahl = proTag.get(t)?.length ?? 0
+          const kl = [t.slice(0, 7) !== monat && 'adj', t === h && 'heute', t === tag && 'sel'].filter(Boolean).join(' ')
+          return (
+            <button
+              key={t}
+              className={kl}
+              onClick={() => setTag(t === tag ? null : t)}
+              aria-label={`${datumLang(t)}${anzahl ? `, ${anzahl} ${anzahl === 1 ? 'Veranstaltung' : 'Veranstaltungen'}` : ''}`}
+              aria-pressed={t === tag}
+            >
+              {Number(t.slice(8))}
+              <span className="dots">
+                {Array.from({ length: Math.min(anzahl, 3) }, (_, i) => (
+                  <i key={i} />
+                ))}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {tag && (
+        <>
+          <h3>{datumLang(tag)}</h3>
+          {(proTag.get(tag) ?? []).map((v) => (
+            <VeranstaltungKarte key={v.id} v={v} d={d} />
+          ))}
+          {!proTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Neue Veranstaltung“ legst du eine für diesen Tag an.</div>}
+        </>
+      )}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Neue Veranstaltung
+// ---------------------------------------------------------------------------
+
+function AnlegenSheet({
+  offen,
+  d,
+  vorschlagDatum,
+  schliessen,
+  fertig,
+}: {
+  offen: boolean
+  d: Daten
+  vorschlagDatum: string | null
+  schliessen: () => void
+  fertig: (id: string, text: string) => void
+}) {
+  const { ich } = useAnmeldung()
+  const [vorlagen, setVorlagen] = useState<Vorlage[]>([])
+  const [titel, setTitel] = useState('')
+  const [datum, setDatum] = useState('')
+  const [vorlage, setVorlage] = useState('')
+  const [ort, setOrt] = useState('Pauluskirche')
+  const [sicht, setSicht] = useState<Sichtbarkeit>('alle')
+  const [leitung, setLeitung] = useState('')
+  const [eingeladen, setEingeladen] = useState<string[]>([])
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  useEffect(() => {
+    if (!offen || !ich) return
+    setTitel('')
+    setDatum(vorschlagDatum ?? plusTage(heute(), 42))
+    setOrt('Pauluskirche')
+    setSicht('alle')
+    setLeitung(ich.id)
+    setEingeladen([])
+    setFehler('')
+    void ladeVorlagen().then((l) => {
+      setVorlagen(l)
+      setVorlage(l[0]?.id ?? '')
+    })
+  }, [offen, ich, vorschlagDatum])
+
+  if (!ich) return null
+  const leute = [...d.personen.values()].filter((p) => !p.entfernt)
+  const gewaehlt = vorlagen.find((v) => v.id === vorlage)
+
+  const absenden = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!titel.trim() || !datum) return setFehler('Bitte Name und Datum eintragen.')
+    setLaeuft(true)
+    const { data, error } = await supabase.rpc('veranstaltung_anlegen', {
+      p_titel: titel.trim(),
+      p_datum: datum,
+      p_vorlage_id: vorlage || null,
+      p_ort: ort,
+      p_sichtbarkeit: sicht,
+      p_leitung_id: leitung || ich.id,
+      p_eingeladene: sicht === 'eingeladene' ? eingeladen : [],
+    })
+    setLaeuft(false)
+    if (error || !data) return setFehler(fehlerText(error))
+    const n = gewaehlt?.aufgaben.length ?? 0
+    const andere = leitung && leitung !== ich.id ? ` ${d.personen.get(leitung)?.name} leitet.` : ''
+    fertig(String(data), (n ? `Angelegt mit ${n} Aufgaben aus der Vorlage.` : 'Veranstaltung angelegt.') + andere)
+  }
+
+  return (
+    <Sheet titel="Neue Veranstaltung" offen={offen} schliessen={schliessen}>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={absenden} noValidate>
+        <label>
+          Name
+          <input value={titel} onChange={(e) => setTitel(e.target.value)} placeholder="z. B. Star-Wars-GoDi" maxLength={120} />
+        </label>
+        <div className="two">
+          <label>
+            Datum
+            <input type="date" value={datum} onChange={(e) => setDatum(e.target.value)} />
+          </label>
+          <label>
+            Vorlage
+            <select value={vorlage} onChange={(e) => setVorlage(e.target.value)}>
+              {vorlagen.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+              <option value="">Ohne Vorlage</option>
+            </select>
+          </label>
+        </div>
+        <p className="meta" style={{ display: 'block', margin: 0 }}>
+          {gewaehlt?.aufgaben.length
+            ? `${gewaehlt.aufgaben.length} Aufgaben werden automatisch angelegt: ${gewaehlt.aufgaben.map((a) => a.titel).join(', ')}.`
+            : 'Ohne Aufgaben. Du legst sie danach selbst an.'}
+          {gewaehlt && gewaehlt.zeitplan > 0 && ' Dazu ein Standard-Zeitplan.'}
+        </p>
+        <div className="two">
+          <label>
+            Sichtbar für
+            <select value={sicht} onChange={(e) => setSicht(e.target.value as Sichtbarkeit)}>
+              {(Object.keys(SICHTBARKEIT) as Sichtbarkeit[])
+                .filter((k) => k !== 'technik' || ich.istTechnik || ich.istLeitung)
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {SICHTBARKEIT[k]}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Leitung
+            <select value={leitung} onChange={(e) => setLeitung(e.target.value)}>
+              {leute.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.id === ich.id ? `${p.name} (du)` : p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {leitung && leitung !== ich.id && !ich.istLeitung && (
+          <p className="meta" style={{ display: 'block', margin: 0 }}>
+            Danach verteilt {d.personen.get(leitung)?.name} die Aufgaben und ändert den Zeitplan.
+          </p>
+        )}
+        <label>
+          Ort
+          <input value={ort} onChange={(e) => setOrt(e.target.value)} maxLength={120} />
+        </label>
+        {sicht === 'eingeladene' && (
+          <div className="card form">
+            <b>Wer ist eingeladen?</b>
+            <p className="meta" style={{ display: 'block', margin: 0 }}>
+              Du und die Leitung seid automatisch dabei. Wer später eine Aufgabe bekommt, sieht die Veranstaltung auch.
+            </p>
+            {leute
+              .filter((p) => p.id !== ich.id && p.id !== leitung)
+              .map((p) => (
+                <label className="cb" key={p.id}>
+                  <input
+                    type="checkbox"
+                    checked={eingeladen.includes(p.id)}
+                    onChange={(e) => setEingeladen(e.target.checked ? [...eingeladen, p.id] : eingeladen.filter((x) => x !== p.id))}
+                  />
+                  {p.name}
+                </label>
+              ))}
+          </div>
+        )}
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird angelegt …' : 'Anlegen'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
