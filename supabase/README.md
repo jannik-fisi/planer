@@ -26,6 +26,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_veranstaltungen.sql` | Anlegen mit Vorlage (Aufgaben + Zeitplan in einem Schritt), Datum verschieben mit Deadlines (Etappe 4a) |
 | `migrations/…_nochmal_auffuehren.sql` | „Nochmal aufführen“: neue Aufführung desselben Konzepts mit Zeitplan, Aufgaben und Datei-Links (Etappe 4b) |
 | `migrations/…_anfrage_eintragen.sql` | „Anfrage von außen eintragen“: Veranstaltung + Technik-Anfrage und/oder Helfende + Ansprechperson in einem Schritt (Etappe 5a) |
+| `migrations/…_fotos_speicher.sql` | Privater Foto-Speicher „fotos“ (Ordner `defekte/`: Technik + Leitung sehen und laden hoch, Leitung löscht) (Etappe 5b-1) |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 

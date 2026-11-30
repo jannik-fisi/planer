@@ -246,3 +246,12 @@ button.row.hint:last-child { border-bottom: 0; }
 .steps em { flex: 1; height: 2px; background: var(--line); min-width: 8px; }
 .steps span[style*='contents']::before { display: none; }
 .act2 + .hinweis-text, .act2 { margin-bottom: 12px; }
+
+/* Etappe 5b-1: Bestand, Defekte, Inventur */
+.tog { display: flex; align-items: center; gap: 6px; flex: none; }
+.tog button { border: 1px solid var(--line); background: var(--card); border-radius: 9px; padding: 6px 9px; font-size: 13px; font-weight: 600; min-height: 40px; cursor: pointer; }
+.tog button.on { background: var(--grn); border-color: var(--grn); color: #fff; }
+.tog button:disabled { opacity: .45; cursor: default; }
+img.foto, .foto { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; margin-top: 6px; display: block; background: var(--line); }
+.foto-laedt { height: 80px; display: grid; place-items: center; font-size: 13px; color: var(--mut); }
+input[type='search'] { -webkit-appearance: none; appearance: none; }
