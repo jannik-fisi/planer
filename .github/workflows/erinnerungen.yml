@@ -1,8 +1,16 @@
-# Täglicher Lauf: Erinnerungen aufs Handy verschicken (Server-Funktion „erinnerungen“)
+# Erinnerungen aufs Handy verschicken (Server-Funktion „erinnerungen“) – RESERVE
+#
+# Der eigentliche Zeitplan läuft seit 1.12. pünktlich in der Datenbank (pg_cron, siehe Migration
+# …_erinnerung_nachmittags.sql). GitHub startet zeitgesteuerte Abläufe oft 1–2 Stunden zu spät, darum ist
+# dieser Ablauf nur noch Reserve und zum Ausprobieren per Knopf. Doppelt verschickt wird nichts.
+#
+# morgens:
 #   • 3 Tage vorher / kurzfristig und am Fälligkeitstag an die zuständige Person
 #   • Überfällige Aufgaben einmal an die Veranstaltungsleitung
 #   • Technik: In den nächsten 7 Tagen ist bei einer Veranstaltung noch niemand vor Ort
 #   • Aufräumen: Fotos/Unterschriften, auf die nichts mehr zeigt
+# nachmittags (nach der Schule):
+#   • nochmal für alles, was heute oder morgen fällig ist
 # Nebenbei hält der tägliche Zugriff das kostenlose Supabase-Projekt wach (sonst Pause nach ca. 1 Woche).
 #
 # Braucht keine neuen Secrets: SUPABASE_ACCESS_TOKEN ist schon eingetragen.
@@ -12,8 +20,15 @@ name: Erinnerungen
 
 on:
   schedule:
-    - cron: '17 6 * * *' # täglich 7:17 Uhr (Winterzeit) bzw. 8:17 Uhr (Sommerzeit)
+    - cron: '37 7 * * *' # Reserve morgens: 8:37 Uhr (Winter) bzw. 9:37 Uhr (Sommer), oft später
+    - cron: '37 15 * * *' # Reserve nachmittags: 16:37 Uhr (Winter) bzw. 17:37 Uhr (Sommer), oft später
   workflow_dispatch: # zum Ausprobieren per Knopfdruck unter „Actions“
+    inputs:
+      durchgang:
+        description: 'Welcher Durchgang?'
+        type: choice
+        options: [morgens, nachmittags]
+        default: morgens
 
 permissions:
   contents: read
@@ -36,4 +51,5 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           PROJEKT: etftjzthbpuobyfceuuv # juki-test (nicht geheim)
+          DURCHGANG: ${{ github.event.schedule == '37 15 * * *' && 'nachmittags' || inputs.durchgang || 'morgens' }}
         run: node scripts/erinnerungen-ausloesen.mjs

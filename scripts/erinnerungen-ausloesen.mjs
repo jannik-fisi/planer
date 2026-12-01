@@ -4,9 +4,10 @@
 // (mit SUPABASE_ACCESS_TOKEN, der schon als GitHub-Secret eingetragen ist). Er wird sofort im Protokoll
 // unkenntlich gemacht und nirgends gespeichert.
 //
-// Nötig: SUPABASE_ACCESS_TOKEN, PROJEKT (Projekt-Kennung)
+// Nötig: SUPABASE_ACCESS_TOKEN, PROJEKT (Projekt-Kennung); optional DURCHGANG (morgens | nachmittags)
 
 const { SUPABASE_ACCESS_TOKEN: token, PROJEKT: projekt } = process.env
+const durchgang = process.env.DURCHGANG === 'nachmittags' ? 'nachmittags' : 'morgens'
 if (!token || !projekt) {
   console.error('::error::SUPABASE_ACCESS_TOKEN oder PROJEKT fehlt.')
   process.exit(1)
@@ -33,7 +34,7 @@ console.log(`::add-mask::${geheim.api_key}`)
 const antwort = await fetch(`https://${projekt}.supabase.co/functions/v1/erinnerungen`, {
   method: 'POST',
   headers: { apikey: geheim.api_key, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ aktion: 'taeglich' }),
+  body: JSON.stringify({ aktion: 'taeglich', durchgang }),
 })
 const ergebnis = await antwort.json().catch(() => ({}))
 if (!antwort.ok) {
@@ -41,7 +42,8 @@ if (!antwort.ok) {
   process.exit(1)
 }
 const z = ergebnis
-console.log(`Erinnerungen am ${z.datum}:`)
-console.log(`  bald fällig: ${z.in3} · heute fällig: ${z.heute} · überfällig (an Leitung): ${z.ueberfaellig} · kein Techniker: ${z.kein_techniker}`)
+console.log(`Erinnerungen am ${z.datum} (${z.durchgang}):`)
+if (z.durchgang === 'nachmittags') console.log(`  nochmal heute fällig: ${z.nm_heute} · nochmal morgen fällig: ${z.nm_morgen}`)
+else console.log(`  bald fällig: ${z.in3} · heute fällig: ${z.heute} · überfällig (an Leitung): ${z.ueberfaellig} · kein Techniker: ${z.kein_techniker}`)
 console.log(`  zugestellt: ${z.gesendet} · nicht zustellbar: ${z.fehlgeschlagen} · Personen ohne eingeschaltetes Gerät: ${z.ohneGeraet}`)
-console.log(`  aufgeräumte Fotos/Unterschriften: ${z.aufgeraeumt}`)
+if (z.durchgang !== 'nachmittags') console.log(`  aufgeräumte Fotos/Unterschriften: ${z.aufgeraeumt}`)

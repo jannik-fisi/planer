@@ -3,8 +3,13 @@
 // Aufrufe
 //   aus der App (angemeldet):    { aktion: 'schluessel' }  → öffentlicher Schlüssel zum Einschalten
 //                                { aktion: 'test' }        → Probe-Erinnerung an die eigenen Geräte
-//   vom täglichen Ablauf (GitHub Actions, mit dem geheimen Schlüssel):
-//                                { aktion: 'taeglich' }    → alle fälligen Erinnerungen verschicken
+//   vom Zeitplan (zweimal täglich, siehe unten):
+//                                { aktion: 'taeglich', durchgang: 'morgens' | 'nachmittags' }
+//
+// Zeitplan: pg_cron in der Datenbank (pünktlich, weist sich mit „x-juki-job“ aus) und als Reserve
+// GitHub Actions (mit dem geheimen Schlüssel). Was schon verschickt wurde, wird nie doppelt geschickt.
+//   morgens (ca. 7 Uhr):      bald fällig (1–3 Tage), heute fällig, überfällig → Leitung, kein Techniker → Technik
+//   nachmittags (ca. 16 Uhr): nochmal für alles, was heute oder morgen fällig ist (nach der Schule)
 //
 // Der Schlüssel zum Versenden (VAPID) wird beim ersten Aufruf hier erzeugt und in der Tabelle
 // app_schluessel abgelegt. Er verlässt den Server nie, niemand muss ihn von Hand eintragen.
@@ -54,6 +59,9 @@ function gleich(a: string, b: string): boolean {
 /** Heutiges Datum in Deutschland als JJJJ-MM-TT */
 function heuteBerlin(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
+}
+function stundeBerlin(): number {
+  return Number(new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', hour12: false }).format(new Date()))
 }
 const plusTage = (iso: string, n: number) => {
   const d = new Date(`${iso}T12:00:00Z`)
@@ -140,14 +148,41 @@ async function nochNicht(admin: SupabaseClient, art: string, bezug: string, pers
 // Täglicher Lauf
 // ---------------------------------------------------------------------------
 
-async function taeglich(admin: SupabaseClient) {
+async function taeglich(admin: SupabaseClient, durchgang: 'morgens' | 'nachmittags') {
   const heute = heuteBerlin()
   const in3 = plusTage(heute, 3)
   const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
-  const zaehler = { in3: 0, heute: 0, ueberfaellig: 0, kein_techniker: 0, aufgeraeumt: 0 }
+  const zaehler = { in3: 0, heute: 0, ueberfaellig: 0, kein_techniker: 0, nm_heute: 0, nm_morgen: 0, aufgeraeumt: 0 }
 
   const { data: personen } = await admin.from('personen').select('id, name, ist_technik, entfernt_am')
   const aktiv = new Map((personen ?? []).filter((p) => !p.entfernt_am).map((p) => [p.id, p]))
+
+  // Nachmittags: nur nochmal an alles erinnern, was heute oder morgen fällig ist
+  if (durchgang === 'nachmittags') {
+    const morgen = plusTage(heute, 1)
+    const { data: bald, error } = await admin
+      .from('aufgaben')
+      .select('id, titel, person_id, faellig_am, veranstaltung_id, veranstaltungen(titel)')
+      .is('erledigt_am', null)
+      .not('person_id', 'is', null)
+      .in('faellig_am', [heute, morgen])
+    if (error) throw error
+    for (const a of bald ?? []) {
+      if (!aktiv.has(a.person_id)) continue
+      const v = (Array.isArray(a.veranstaltungen) ? a.veranstaltungen[0] : a.veranstaltungen) as { titel: string } | null
+      const art = a.faellig_am === heute ? 'nm_heute' : 'nm_morgen'
+      const an = await nochNicht(admin, art, a.id, [a.person_id])
+      if (!an.length) continue
+      zaehler[art]++
+      await anPersonen(admin, an, {
+        titel: art === 'nm_heute' ? 'Nicht vergessen: heute fällig' : 'Nicht vergessen: morgen fällig',
+        text: `${a.titel} · ${v?.titel ?? ''}`,
+        url: `veranstaltungen/${a.veranstaltung_id}`,
+        tag: `aufgabe-${a.id}`,
+      }, erg)
+    }
+    return { datum: heute, durchgang, ...zaehler, ...erg }
+  }
 
   // 1. Eigene Aufgaben: 3 Tage vorher und am Fälligkeitstag
   const { data: aufgaben, error } = await admin
@@ -233,7 +268,24 @@ async function taeglich(admin: SupabaseClient) {
   // 5. Alte Einträge „schon verschickt“ nach 90 Tagen löschen
   await admin.from('erinnerungen_gesendet').delete().lt('gesendet_am', new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString())
 
-  return { datum: heute, ...zaehler, ...erg }
+  return { datum: heute, durchgang, ...zaehler, ...erg }
+}
+
+// ---------------------------------------------------------------------------
+// Zeitplan in der Datenbank: eigene Adresse eintragen, Ausweis prüfen
+// ---------------------------------------------------------------------------
+
+/** Die Datenbank (pg_cron) braucht die Adresse dieser Funktion – die kennt nur die Funktion selbst */
+async function adresseEintragen(admin: SupabaseClient) {
+  const adresse = `${URL.replace(/\/$/, '')}/functions/v1/erinnerungen`
+  const { data } = await admin.from('app_schluessel').select('wert').eq('name', 'funktion_url').maybeSingle()
+  if (data?.wert !== adresse) await admin.from('app_schluessel').upsert({ name: 'funktion_url', wert: adresse }, { onConflict: 'name' })
+}
+
+async function jobTokenPasst(admin: SupabaseClient, token: string): Promise<boolean> {
+  if (!token) return false
+  const { data } = await admin.from('app_schluessel').select('wert').eq('name', 'job_token').maybeSingle()
+  return !!data?.wert && gleich(token, data.wert)
 }
 
 // ---------------------------------------------------------------------------
@@ -258,13 +310,18 @@ Deno.serve(async (req) => {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
     const keys = await vapid(admin)
     webpush.setVapidDetails(KONTAKT, keys.publicKey, keys.privateKey)
+    await adresseEintragen(admin)
 
-    // Täglicher Ablauf: nur mit dem geheimen Schlüssel (liegt bei Supabase und kommt per Zugangsschlüssel
-    // in den GitHub-Ablauf, nie in den Code)
+    // Zeitplan: pg_cron (mit „x-juki-job“) oder GitHub Actions (mit dem geheimen Schlüssel, der per
+    // Zugangsschlüssel in den Ablauf kommt, nie in den Code)
     if (body.aktion === 'taeglich') {
-      if (!gleich(req.headers.get('apikey') ?? '', GEHEIM)) throw new Hinweis(401, 'Nicht erlaubt.')
-      const r = await taeglich(admin)
-      console.log('erinnerungen: täglicher Lauf', JSON.stringify(r))
+      const ausDb = await jobTokenPasst(admin, req.headers.get('x-juki-job') ?? '')
+      if (!ausDb && !gleich(req.headers.get('apikey') ?? '', GEHEIM)) throw new Hinweis(401, 'Nicht erlaubt.')
+      const durchgang = body.durchgang === 'nachmittags' ? 'nachmittags' : 'morgens'
+      // pg_cron läuft zu zwei UTC-Zeiten (Sommer/Winter): erst ab 7 bzw. 16 Uhr deutscher Zeit loslegen
+      if (ausDb && stundeBerlin() < (durchgang === 'morgens' ? 7 : 16)) return antwort(200, { ok: true, uebersprungen: 'noch zu früh' })
+      const r = await taeglich(admin, durchgang)
+      console.log('erinnerungen: täglicher Lauf', ausDb ? '(Datenbank)' : '(GitHub)', JSON.stringify(r))
       return antwort(200, { ok: true, ...r })
     }
 

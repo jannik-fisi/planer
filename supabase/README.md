@@ -30,6 +30,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_geraete_leihgaben.sql` | Unterschriften der Leih-Protokolle (Ordner `protokolle/`, nur PNG, Technik + Leitung), „Nochmal aufführen“ fragt die Technik vom letzten Mal neu an (Etappe 5b-2) |
 | `migrations/…_erinnerungen.sql` | Erinnerungen per Web-Push: angemeldete Geräte (`push_abos`, jede Person nur die eigenen), „schon verschickt“, Server-Schlüssel (Etappe 7a) |
 | `functions/erinnerungen/` | Server-Funktion: Schlüssel für die App, „Erinnerung testen“, täglicher Lauf (Erinnerungen, Überfällig, kein Techniker, Aufräumen) |
+| `migrations/…_erinnerung_nachmittags.sql` | Zweite Erinnerung nachmittags (heute/morgen fällig); Zeitplan in der Datenbank (pg_cron + pg_net, morgens ~7 Uhr, nachmittags ~16 Uhr) mit eigenem Ausweis `job_token` |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
