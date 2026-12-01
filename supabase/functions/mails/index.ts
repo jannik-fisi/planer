@@ -87,15 +87,29 @@ const aufzaehlen = (namen: string[]) => (namen.length < 2 ? namen.join('') : `${
 /** Zeilenumbrüche und Steuerzeichen aus Betreffzeilen und Namen entfernen */
 const einzeilig = (s: string) => s.replace(/[\r\n\t\u0000-\u001f]+/g, ' ').trim()
 
+/** Adresse des Mailservers selbst nachschlagen: Die eingebaute Namensauflösung von nodemailer klappt in
+ *  Supabase-Funktionen nicht zuverlässig. Die Verschlüsselung prüft trotzdem den echten Namen (servername). */
+async function serverAdresse(host: string): Promise<string> {
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return host
+  try {
+    const ip = (await Deno.resolveDns(host, 'A'))[0]
+    if (ip) return ip
+  } catch (e) {
+    console.warn('mails: Namensauflösung fehlgeschlagen, versuche es mit dem Namen', (e as Error).message)
+  }
+  return host
+}
+
 let transport: ReturnType<typeof nodemailer.createTransport> | null = null
-function postausgang() {
+async function postausgang() {
   if (!SMTP.absender || (SMTP.sicher && !SMTP.pass)) {
     throw new Hinweis(503, 'Der Mailversand ist noch nicht eingerichtet. Die Leitung muss die Zugangsdaten bei Supabase eintragen.')
   }
   transport ??= nodemailer.createTransport({
-    host: SMTP.host,
+    host: await serverAdresse(SMTP.host),
     port: SMTP.port,
     secure: SMTP.sicher,
+    tls: { servername: SMTP.host },
     auth: SMTP.user ? { user: SMTP.user, pass: SMTP.pass } : undefined,
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,
@@ -114,7 +128,7 @@ type Mail = {
 
 async function senden(m: Mail) {
   try {
-    await postausgang().sendMail({
+    await (await postausgang()).sendMail({
       from: { name: ABSENDER_NAME, address: SMTP.absender },
       to: m.an,
       replyTo: m.antwortAn ? { name: einzeilig(m.antwortAn.name), address: m.antwortAn.email } : undefined,

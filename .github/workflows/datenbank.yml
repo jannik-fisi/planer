@@ -88,8 +88,9 @@ jobs:
         run: |
           # Mails der Funktion „mails“ gehen hier ins Test-Postfach (Mailpit) statt zu web.de
           postfach=$(docker ps --format '{{.Names}}' | grep -E '^supabase_(inbucket|mailpit)_' | head -1)
-          echo "Test-Postfach: $postfach"
-          printf 'SMTP_HOST=%s\nSMTP_PORT=1025\nSMTP_SICHER=nein\nSMTP_ABSENDER=juki-planer@e2e.invalid\n' "$postfach" > /tmp/funktionen.env
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$postfach" | awk '{print $1}')
+          echo "Test-Postfach: $postfach ($ip)"
+          printf 'SMTP_HOST=%s\nSMTP_PORT=1025\nSMTP_SICHER=nein\nSMTP_ABSENDER=juki-planer@e2e.invalid\n' "$ip" > /tmp/funktionen.env
           supabase functions serve --env-file /tmp/funktionen.env > /tmp/funktionen.log 2>&1 &
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:54321/functions/v1/leute || true)
