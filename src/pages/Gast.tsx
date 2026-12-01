@@ -7,6 +7,7 @@ import { Avatar, LogoMarke, Sheet, useMeldung } from '../components/Bausteine'
 import { Icon } from '../components/Icon'
 import { UpdateHinweis } from '../components/UpdateHinweis'
 import { linkPruefen } from '../components/Dateien'
+import { GastTermineKarte } from '../components/Termine'
 import { personName, zustaendigName } from '../components/Veranstaltung'
 import { Status } from './Status'
 import { istTest } from '../lib/config'
@@ -248,6 +249,8 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
             </div>
           </div>
         )}
+
+        <GastTermineKarte v={v} d={d} gemeindeId={gast.gemeindeId} ausfuehren={(p, ok) => void ausfuehren(p, ok)} />
 
         <h3>Aufgaben</h3>
         <div className="card">

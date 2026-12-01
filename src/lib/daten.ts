@@ -61,6 +61,19 @@ export type Ansprechperson = { name: string | null; handy: string | null; email:
 export type PersonKurz = { id: string; name: string; entfernt: boolean; istTechnik: boolean }
 export type Vorlage = { id: string; name: string; aufgaben: { titel: string; tage: number }[]; zeitplan: number }
 export type ZeitplanPunkt = { id: string; veranstaltungId: string; uhrzeit: string; was: string }
+/** Termin vor (oder nach) der Veranstaltung: Probe, Planungstreffen … */
+export type Termin = {
+  id: string
+  veranstaltungId: string
+  titel: string
+  datum: string
+  uhrzeit: string | null // „18:30“
+  ort: string | null
+  notiz: string | null
+  /** Wer ist dabei: Personen und Gast-Gemeinden */
+  personen: string[]
+  gemeinden: string[]
+}
 
 export type Daten = {
   veranstaltungen: Veranstaltung[]
@@ -76,13 +89,15 @@ export type Daten = {
   helfende: { veranstaltungId: string; personId: string }[]
   eingeladene: { veranstaltungId: string; personId: string }[]
   zeitplan: ZeitplanPunkt[]
+  /** sortiert nach Datum und Uhrzeit */
+  termine: Termin[]
   kommentarAnzahl: Map<string, number>
   konzepte: Map<string, string>
   dateien: Datei[]
 }
 
 async function ladeAlles(): Promise<Daten> {
-  const [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg] = await Promise.all([
+  const [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt] = await Promise.all([
     supabase
       .from('veranstaltungen')
       .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht, nachbesprechung')
@@ -101,8 +116,10 @@ async function ladeAlles(): Promise<Daten> {
     // Kontaktdaten von außen: nur Technik, Leitung, wer eingetragen hat und die Veranstaltungsleitung
     supabase.from('ansprechpersonen').select('veranstaltung_id, name, handy, email'),
     supabase.from('veranstaltung_gemeinden').select('veranstaltung_id, gemeinde_id'),
+    supabase.from('termine').select('id, veranstaltung_id, titel, datum, uhrzeit, ort, notiz').order('datum').order('uhrzeit', { nullsFirst: true }),
+    supabase.from('termin_teilnahmen').select('termin_id, person_id, gemeinde_id').order('eingetragen_am'),
   ])
-  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg].find((x) => x.error)
+  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt].find((x) => x.error)
   if (fehler?.error) throw fehler.error
 
   const paare = (rows: { veranstaltung_id: string; person_id: string }[] | null) =>
@@ -159,6 +176,20 @@ async function ladeAlles(): Promise<Daten> {
     helfende: paare(h.data),
     eingeladene: paare(e.data),
     zeitplan: (z.data ?? []).map((r) => ({ id: r.id, veranstaltungId: r.veranstaltung_id, uhrzeit: String(r.uhrzeit).slice(0, 5), was: r.was })),
+    termine: (tm.data ?? []).map((r) => {
+      const dabei = (tt.data ?? []).filter((x) => x.termin_id === r.id)
+      return {
+        id: r.id,
+        veranstaltungId: r.veranstaltung_id,
+        titel: r.titel,
+        datum: r.datum,
+        uhrzeit: r.uhrzeit ? String(r.uhrzeit).slice(0, 5) : null,
+        ort: r.ort,
+        notiz: r.notiz,
+        personen: dabei.map((x) => x.person_id).filter((x): x is string => !!x),
+        gemeinden: dabei.map((x) => x.gemeinde_id).filter((x): x is string => !!x),
+      }
+    }),
     kommentarAnzahl,
     konzepte: new Map((kz.data ?? []).map((r) => [r.id, r.name])),
     dateien: (df.data ?? []).map((r) => ({
@@ -226,6 +257,8 @@ export type IchKurz = { id: string; istLeitung: boolean; istTechnik: boolean }
 
 /** Leitung oder Veranstaltungsleitung: Aufgaben verteilen, Zeitplan, Datum, Sichtbarkeit … */
 export const darfVerwalten = (v: Veranstaltung, ich: IchKurz) => ich.istLeitung || v.leitungId === ich.id
+/** Ort, Zeitplan und Termine: zusätzlich die Technik, wenn es eine Technik-Anfrage gibt */
+export const darfZeitplan = (v: Veranstaltung, d: Daten, ich: IchKurz) => darfVerwalten(v, ich) || (ich.istTechnik && d.technik.has(v.id))
 
 // ---------------------------------------------------------------------------
 // Datum (immer als Kalendertag, ohne Zeitzonen-Überraschungen)

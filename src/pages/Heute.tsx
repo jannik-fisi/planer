@@ -6,6 +6,7 @@ import { useMeldung } from '../components/Bausteine'
 import { AufgabeSheet, AufgabeZeile, personName, type Ergebnis } from '../components/Veranstaltung'
 import { technikHinweise } from '../components/Technik'
 import { ErinnerungenKarte } from '../components/Erinnerungen'
+import { terminWann } from '../components/Termine'
 import { supabase } from '../lib/supabase'
 import { useAnmeldung } from '../lib/anmeldung'
 import { datumKurz, heute, tageBis, useDaten, type Daten, type IchKurz } from '../lib/daten'
@@ -27,6 +28,16 @@ function hinweiseFuer(d: Daten, ich: IchKurz): Hinweis[] {
         const wer = a.personId ? personName(d, a.personId) : (d.gemeinden.get(a.gemeindeId ?? '') ?? 'Gast')
         raus.push({ key: `ueber-${a.id}`, farbe: 'red', titel: `${wer}: „${a.titel}“ ist überfällig`, text: `${v.titel} · du leitest`, ziel })
       }
+    }
+    // Termine (Proben, Planungstreffen) in den nächsten 14 Tagen bei Veranstaltungen, an denen ich beteiligt bin
+    const beteiligt =
+      v.leitungId === ich.id ||
+      offen.some((a) => a.personId === ich.id) ||
+      d.vorOrt.some((o) => o.veranstaltungId === v.id && o.personId === ich.id) ||
+      d.helfende.some((x) => x.veranstaltungId === v.id && x.personId === ich.id)
+    if (beteiligt) {
+      for (const t of d.termine.filter((x) => x.veranstaltungId === v.id && x.datum >= h && tageBis(x.datum) <= 14 && !x.personen.includes(ich.id)))
+        raus.push({ key: `termin-${t.id}`, farbe: 'acc', titel: `${t.titel} · ${terminWann(t)}: Bist du dabei?`, text: `${v.titel}${t.ort ? ` · ${t.ort}` : ''}`, ziel })
     }
     if (v.helfendeGesucht) {
       const dabei = d.helfende.filter((x) => x.veranstaltungId === v.id)
@@ -78,8 +89,9 @@ export function Heute() {
       aufgaben: daten!.aufgaben.filter((a) => a.veranstaltungId === v.id && a.personId === ich.id && !a.erledigtAm),
       vorOrt: v.datum >= h && daten!.vorOrt.some((o) => o.veranstaltungId === v.id && o.personId === ich.id),
       hilft: v.datum >= h && daten!.helfende.some((x) => x.veranstaltungId === v.id && x.personId === ich.id),
+      termine: daten!.termine.filter((t) => t.veranstaltungId === v.id && t.datum >= h && t.personen.includes(ich.id)),
     }))
-    .filter((g) => g.aufgaben.length || g.vorOrt || g.hilft)
+    .filter((g) => g.aufgaben.length || g.vorOrt || g.hilft || g.termine.length)
   const anzahl = gruppen.reduce((n, g) => n + g.aufgaben.length, 0)
 
   const ausfuehren = (p: Promise<Ergebnis>) =>
@@ -88,8 +100,8 @@ export function Heute() {
       await laden()
     })
 
-  const einsatz = (icon: IconName, text: string, datum: string): ReactNode => (
-    <div className="row">
+  const einsatz = (icon: IconName, text: string, datum: string, zusatz?: string, key?: string): ReactNode => (
+    <div className="row" key={key}>
       <span className="ext">
         <Icon name={icon} />
       </span>
@@ -97,6 +109,7 @@ export function Heute() {
         <span className="t">{text}</span>
         <div className="meta">
           <span className={`chip ${tageBis(datum) <= 3 ? 'org' : ''}`}>{datumKurz(datum)}</span>
+          {zusatz && <span>{zusatz}</span>}
         </div>
       </div>
     </div>
@@ -156,6 +169,7 @@ export function Heute() {
               <div className="card">
                 {g.vorOrt && einsatz('box', 'Technik-Einsatz vor Ort', g.v.datum)}
                 {g.hilft && einsatz('hand', 'Du hilfst mit', g.v.datum)}
+                {g.termine.map((t) => einsatz('cal', t.titel, t.datum, [t.uhrzeit && `${t.uhrzeit} Uhr`, t.ort].filter(Boolean).join(' · '), t.id))}
                 {g.aufgaben.map((a) => (
                   <AufgabeZeile key={a.id} a={a} d={daten} ich={ich} oeffnen={(x) => setAufgabeId(x.id)} ausfuehren={ausfuehren} />
                 ))}
