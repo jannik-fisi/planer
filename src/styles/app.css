@@ -124,6 +124,8 @@ input, select, textarea {
 .form { display: grid; gap: 10px; padding: 14px; }
 .form label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
 input.code { font-size: 28px; letter-spacing: .35em; text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; }
+input.code.gastcode { font-size: 19px; letter-spacing: .06em; }
+.codezeile { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; letter-spacing: .04em; overflow-wrap: anywhere; }
 .fehler { margin: 0; color: var(--red); font-size: 14px; font-weight: 600; }
 .act2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .btn.no { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }

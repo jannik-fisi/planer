@@ -11,10 +11,14 @@ export type Ich = {
   istTechnik: boolean
 }
 
+/** Angemeldet als Gast einer Gemeinde (Zugangscode) */
+export type Gast = { gemeindeId: string; name: string }
+
 type Zustand = {
   laedt: boolean
   sitzung: Session | null
   ich: Ich | null
+  gast: Gast | null
   neuLaden: () => Promise<void>
   abmelden: (ueberall?: 'local' | 'others' | 'global') => Promise<void>
 }
@@ -39,14 +43,23 @@ async function ladeIch(authId: string): Promise<Ich | null> {
   }
 }
 
+/** Gast: Die eigene Gemeinde ist nur sichtbar, solange sie nicht gesperrt ist (Rechte-Regeln) */
+async function ladeGast(authId: string): Promise<Gast | null> {
+  const { data } = await supabase.from('gemeinden').select('id, name').eq('auth_user_id', authId).maybeSingle()
+  return data ? { gemeindeId: data.id, name: data.name } : null
+}
+
 export function AnmeldungProvider({ children }: { children: ReactNode }) {
   const [laedt, setLaedt] = useState(true)
   const [sitzung, setSitzung] = useState<Session | null>(null)
   const [ich, setIch] = useState<Ich | null>(null)
+  const [gast, setGast] = useState<Gast | null>(null)
 
   const uebernehmen = useCallback(async (s: Session | null) => {
     setSitzung(s)
-    setIch(s ? await ladeIch(s.user.id) : null)
+    const person = s ? await ladeIch(s.user.id) : null
+    setIch(person)
+    setGast(s && !person ? await ladeGast(s.user.id) : null)
     setLaedt(false)
   }, [])
 
@@ -73,7 +86,7 @@ export function AnmeldungProvider({ children }: { children: ReactNode }) {
     if (scope !== 'others') await uebernehmen(null)
   }, [uebernehmen])
 
-  return <Kontext.Provider value={{ laedt, sitzung, ich, neuLaden, abmelden }}>{children}</Kontext.Provider>
+  return <Kontext.Provider value={{ laedt, sitzung, ich, gast, neuLaden, abmelden }}>{children}</Kontext.Provider>
 }
 
 export function useAnmeldung(): Zustand {

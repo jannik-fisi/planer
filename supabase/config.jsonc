@@ -459,7 +459,9 @@
   "functions": {
     "leute": { "verify_jwt": true },
     "erinnerungen": { "verify_jwt": false },
-    "mails": { "verify_jwt": true }
+    "mails": { "verify_jwt": true },
+    // Anmelden mit Gemeinde-Code geht ohne vorherige Anmeldung; die anderen Aktionen prüfen selbst
+    "gaeste": { "verify_jwt": false }
   },
 
   "edge_runtime": {

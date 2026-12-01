@@ -1,0 +1,368 @@
+// Gast-Zugang für Gemeinden: einladen/ausladen an der Veranstaltung, Verwaltung unter „Mitglieder“
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Avatar, Sheet } from './Bausteine'
+import { supabase } from '../lib/supabase'
+import { funktionsFehler } from '../lib/anmeldung'
+import { darfVerwalten, datumLang, fehlerText, tageBis, type Daten, type IchKurz, type Veranstaltung } from '../lib/daten'
+
+const APP_ADRESSE = () => `${window.location.origin}${import.meta.env.BASE_URL}`
+
+/** Text zum Weitergeben (WhatsApp, Mail): Link zur App + Code */
+export const einladungsText = (gemeinde: string, code: string, v?: Veranstaltung) =>
+  `Hallo ${gemeinde}! ${v ? `Ihr seid bei „${v.titel}“ am ${datumLang(v.datum)} dabei. ` : ''}` +
+  `Im JuKi Planer seht ihr Aufgaben, Zeitplan und Dateien und könnt Aufgaben übernehmen.\n\n` +
+  `1. ${APP_ADRESSE()} öffnen\n2. „Gast einer Gemeinde? Mit Zugangscode anmelden“ antippen\n3. Code eingeben: ${code}\n\n` +
+  `Den Code bitte nur in eurer Gemeinde weitergeben.`
+
+async function kopieren(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function gaesteAufruf(body: Record<string, unknown>): Promise<{ ok: true; daten: Record<string, unknown> } | { ok: false; fehler: string }> {
+  const { data, error } = await supabase.functions.invoke('gaeste', { body })
+  if (error) return { ok: false, fehler: await funktionsFehler(error) }
+  return { ok: true, daten: (data ?? {}) as Record<string, unknown> }
+}
+
+/** Code anzeigen mit Knopf „Einladung kopieren“ */
+function CodeKasten({ gemeinde, code, v, meldung }: { gemeinde: string; code: string; v?: Veranstaltung; meldung: (t: string) => void }) {
+  return (
+    <div className="card note" style={{ marginTop: 10 }}>
+      <b>Zugangscode für {gemeinde}</b>
+      <p className="codezeile" style={{ fontSize: 20, margin: '6px 0' }}>
+        {code}
+      </p>
+      <button
+        className="btn wide"
+        onClick={async () =>
+          meldung((await kopieren(einladungsText(gemeinde, code, v))) ? 'Einladung kopiert. Jetzt z. B. in WhatsApp einfügen.' : 'Kopieren ging nicht. Bitte den Code abschreiben.')
+        }
+      >
+        Einladung mit Code kopieren
+      </button>
+      <p className="meta" style={{ display: 'block', margin: '6px 0 0' }}>
+        Der Code bleibt gleich. Bei der nächsten Einladung braucht die Gemeinde keinen neuen.
+      </p>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// An der Veranstaltung (Reiter „Wer macht's“)
+// ---------------------------------------------------------------------------
+
+export function GaesteKarte({ v, d, ich, geaendert }: { v: Veranstaltung; d: Daten; ich: IchKurz; geaendert: (text: string) => Promise<void> }) {
+  const verwalten = darfVerwalten(v, ich)
+  const [einladen, setEinladen] = useState(false)
+  const [laeuft, setLaeuft] = useState(false)
+  const da = d.gaeste.filter((g) => g.veranstaltungId === v.id).map((g) => g.gemeindeId)
+  const vorbei = tageBis(v.datum) < 0
+
+  const ausladen = async (g: string) => {
+    setLaeuft(true)
+    const { error } = await supabase.from('veranstaltung_gemeinden').delete().eq('veranstaltung_id', v.id).eq('gemeinde_id', g)
+    setLaeuft(false)
+    await geaendert(error ? fehlerText(error) : `${d.gemeinden.get(g) ?? 'Die Gemeinde'} ist ausgeladen. Offene Aufgaben der Gemeinde sind wieder frei.`)
+  }
+
+  return (
+    <>
+      <h3>Gäste anderer Gemeinden</h3>
+      <div className="card">
+        {da.map((g) => (
+          <div className="row" key={g}>
+            <Avatar id={g} name={d.gemeinden.get(g) ?? 'Gast'} />
+            <div className="grow">
+              <span className="t">{d.gemeinden.get(g) ?? 'Gemeinde'}</span>
+              <div className="meta">
+                {d.gemeindenGesperrt.has(g) ? <span className="chip red">Zugang gesperrt</span> : 'sieht nur, wozu die Gemeinde eingeladen ist'}
+              </div>
+            </div>
+            {verwalten && (
+              <button className="btn sm ghost" disabled={laeuft} onClick={() => void ausladen(g)}>
+                Ausladen
+              </button>
+            )}
+          </div>
+        ))}
+        {!da.length && <div className="empty">Noch keine Gäste</div>}
+      </div>
+      {verwalten && !vorbei && (
+        <button className="btn ghost wide" onClick={() => setEinladen(true)}>
+          + Gast einladen
+        </button>
+      )}
+      <GastEinladenSheet offen={einladen} v={v} d={d} ich={ich} schliessen={() => setEinladen(false)} geaendert={geaendert} />
+    </>
+  )
+}
+
+function GastEinladenSheet({
+  offen,
+  v,
+  d,
+  ich,
+  schliessen,
+  geaendert,
+}: {
+  offen: boolean
+  v: Veranstaltung
+  d: Daten
+  ich: IchKurz
+  schliessen: () => void
+  geaendert: (text: string) => Promise<void>
+}) {
+  const [name, setName] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const [neu, setNeu] = useState<{ gemeinde: string; code: string } | null>(null)
+  const [hinweis, setHinweis] = useState('')
+  useEffect(() => {
+    if (offen) {
+      setName('')
+      setFehler('')
+      setNeu(null)
+      setHinweis('')
+    }
+  }, [offen])
+
+  const da = new Set(d.gaeste.filter((g) => g.veranstaltungId === v.id).map((g) => g.gemeindeId))
+  const bekannte = [...d.gemeinden.entries()].filter(([id]) => !da.has(id) && !d.gemeindenGesperrt.has(id))
+
+  const bekannteEinladen = async (id: string, gName: string) => {
+    setLaeuft(true)
+    const { error } = await supabase.from('veranstaltung_gemeinden').insert({ veranstaltung_id: v.id, gemeinde_id: id })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    schliessen()
+    await geaendert(
+      `${gName} ist eingeladen. Die Gemeinde nutzt ihren bekannten Code${ich.istLeitung ? ' (steht unter Mitglieder → Gemeinden)' : ''}. Sag ihr Bescheid!`,
+    )
+  }
+
+  const anlegen = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return setFehler('Bitte den Namen der Gemeinde eintragen.')
+    setLaeuft(true)
+    setFehler('')
+    const r = await gaesteAufruf({ aktion: 'anlegen', name: name.trim(), veranstaltung_id: v.id })
+    setLaeuft(false)
+    if (!r.ok) return setFehler(r.fehler)
+    setNeu({ gemeinde: name.trim(), code: String(r.daten.code) })
+    await geaendert('')
+  }
+
+  return (
+    <Sheet titel="Gast einladen" offen={offen} schliessen={schliessen}>
+      {neu ? (
+        <>
+          <p style={{ margin: 0 }}>
+            <b>{neu.gemeinde}</b> ist angelegt und eingeladen. Schick der Gemeinde jetzt den Code:
+          </p>
+          <CodeKasten gemeinde={neu.gemeinde} code={neu.code} v={v} meldung={setHinweis} />
+          {hinweis && <p className="meta hinweis-text">{hinweis}</p>}
+          <button className="btn ghost wide" onClick={schliessen}>
+            Fertig
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="meta" style={{ display: 'block' }}>
+            Gäste sehen nur Veranstaltungen, zu denen ihre Gemeinde eingeladen ist. Dort können sie Aufgaben übernehmen,
+            kommentieren und Datei-Links hinzufügen. Der Zugang einer Gemeinde bleibt bestehen, ihr ladet sie einfach wieder ein.
+          </p>
+          {bekannte.length > 0 && (
+            <>
+              <h3>Bekannte Gemeinden</h3>
+              <div className="card">
+                {bekannte.map(([id, gName]) => (
+                  <div className="row" key={id}>
+                    <Avatar id={id} name={gName} />
+                    <div className="grow">
+                      <span className="t">{gName}</span>
+                      <div className="meta">{d.gaeste.filter((g) => g.gemeindeId === id).length}× eingeladen</div>
+                    </div>
+                    <button className="btn sm" disabled={laeuft} onClick={() => void bekannteEinladen(id, gName)}>
+                      Einladen
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <h3>Neue Gemeinde</h3>
+          <form className="form" style={{ padding: 0 }} onSubmit={anlegen} noValidate>
+            <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="z. B. Kath. Gemeinde St. Josef" aria-label="Name der Gemeinde" />
+            {fehler && (
+              <p className="fehler" role="alert">
+                {fehler}
+              </p>
+            )}
+            <button className="btn" disabled={laeuft}>
+              {laeuft ? 'Einen Moment …' : 'Zugang erstellen und einladen'}
+            </button>
+            <button type="button" className="btn ghost" onClick={schliessen}>
+              Abbrechen
+            </button>
+          </form>
+        </>
+      )}
+    </Sheet>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Unter „Mitglieder“ (nur Leitung): Code, wozu eingeladen, sperren, neuer Code
+// ---------------------------------------------------------------------------
+
+type Gemeinde = { id: string; name: string; gesperrt: boolean; code: string | null; eingeladen: { titel: string; datum: string }[] }
+
+export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => void }) {
+  const [liste, setListe] = useState<Gemeinde[] | null>(null)
+  const [laeuft, setLaeuft] = useState<string | null>(null)
+  const [offen, setOffen] = useState<string | null>(null)
+  const [neuOffen, setNeuOffen] = useState(false)
+  const [neuName, setNeuName] = useState('')
+  const [neuFehler, setNeuFehler] = useState('')
+  const [frisch, setFrisch] = useState<{ gemeinde: string; code: string } | null>(null)
+
+  const laden = useCallback(async () => {
+    const [g, c, vg] = await Promise.all([
+      supabase.from('gemeinden').select('id, name, gesperrt').order('name'),
+      supabase.rpc('gemeinde_zugaenge'),
+      supabase.from('veranstaltung_gemeinden').select('gemeinde_id, veranstaltungen(titel, datum)'),
+    ])
+    const codes = new Map(((c.data ?? []) as { gemeinde_id: string; code: string }[]).map((x) => [x.gemeinde_id, x.code]))
+    const einl = new Map<string, { titel: string; datum: string }[]>()
+    for (const x of (vg.data ?? []) as unknown as { gemeinde_id: string; veranstaltungen: { titel: string; datum: string } | null }[]) {
+      if (!x.veranstaltungen) continue
+      einl.set(x.gemeinde_id, [...(einl.get(x.gemeinde_id) ?? []), x.veranstaltungen])
+    }
+    setListe(
+      (g.data ?? []).map((x) => ({
+        id: x.id,
+        name: x.name,
+        gesperrt: x.gesperrt,
+        code: codes.get(x.id) ?? null,
+        eingeladen: (einl.get(x.id) ?? []).sort((a, b) => a.datum.localeCompare(b.datum)),
+      })),
+    )
+  }, [])
+  useEffect(() => {
+    void laden()
+  }, [laden])
+
+  const sperren = async (x: Gemeinde) => {
+    setLaeuft(x.id)
+    const { error } = await supabase.from('gemeinden').update({ gesperrt: !x.gesperrt }).eq('id', x.id)
+    setLaeuft(null)
+    meldung(error ? fehlerText(error) : x.gesperrt ? `${x.name} ist wieder freigegeben.` : `${x.name} ist gesperrt und sieht nichts mehr.`)
+    await laden()
+  }
+  const neuerCode = async (x: Gemeinde) => {
+    if (x.code && !window.confirm(`Neuen Code für ${x.name} erzeugen? Der alte gilt dann nicht mehr, und wer damit angemeldet ist, wird abgemeldet.`)) return
+    setLaeuft(x.id)
+    const r = await gaesteAufruf({ aktion: 'neuer_code', gemeinde_id: x.id })
+    setLaeuft(null)
+    if (!r.ok) return meldung(r.fehler)
+    setFrisch({ gemeinde: x.name, code: String(r.daten.code) })
+    await laden()
+  }
+  const anlegen = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!neuName.trim()) return setNeuFehler('Bitte den Namen der Gemeinde eintragen.')
+    setLaeuft('neu')
+    const r = await gaesteAufruf({ aktion: 'anlegen', name: neuName.trim() })
+    setLaeuft(null)
+    if (!r.ok) return setNeuFehler(r.fehler)
+    setNeuOffen(false)
+    setFrisch({ gemeinde: neuName.trim(), code: String(r.daten.code) })
+    await laden()
+  }
+
+  return (
+    <>
+      <h3>Gemeinden mit Gastzugang</h3>
+      <div className="card">
+        {(liste ?? []).map((x) => {
+          const kommend = x.eingeladen.filter((e) => tageBis(e.datum) >= 0)
+          return (
+            <div key={x.id}>
+              <button className="row hint" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOffen(offen === x.id ? null : x.id)} aria-expanded={offen === x.id}>
+                <Avatar id={x.id} name={x.name} />
+                <span className="grow">
+                  <span className="t">{x.name}</span>
+                  <span className="meta">
+                    {x.gesperrt ? <span className="chip red">gesperrt</span> : x.code ? <span className="codezeile">{x.code}</span> : <span className="chip org">noch kein Code</span>}
+                    <span>{kommend.length ? `${kommend.length}× eingeladen` : 'gerade nirgends eingeladen'}</span>
+                  </span>
+                </span>
+              </button>
+              {offen === x.id && (
+                <div style={{ padding: '0 12px 12px' }}>
+                  {kommend.length > 0 && (
+                    <p className="meta" style={{ display: 'block', marginTop: 0 }}>
+                      Eingeladen zu: {kommend.map((e) => e.titel).join(', ')}
+                    </p>
+                  )}
+                  {x.code && !x.gesperrt && <CodeKasten gemeinde={x.name} code={x.code} meldung={meldung} />}
+                  <div className="act2" style={{ marginTop: 10, marginBottom: 0 }}>
+                    <button className="btn ghost" disabled={laeuft === x.id} onClick={() => void neuerCode(x)}>
+                      {x.code ? 'Neuer Code' : 'Code erzeugen'}
+                    </button>
+                    <button className={`btn ${x.gesperrt ? '' : 'no'}`} disabled={laeuft === x.id} onClick={() => void sperren(x)}>
+                      {x.gesperrt ? 'Freigeben' : 'Sperren'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+        {liste && !liste.length && <div className="empty">Noch keine Gemeinden. Ladet sie in einer Veranstaltung unter „Wer macht's“ ein.</div>}
+        {!liste && <div className="empty">Wird geladen …</div>}
+      </div>
+      <button
+        className="btn ghost wide"
+        onClick={() => {
+          setNeuName('')
+          setNeuFehler('')
+          setNeuOffen(true)
+        }}
+      >
+        + Gemeinde anlegen
+      </button>
+
+      <Sheet titel="Gemeinde anlegen" offen={neuOffen} schliessen={() => setNeuOffen(false)}>
+        <form className="form" style={{ padding: '8px 0 0' }} onSubmit={anlegen} noValidate>
+          <label>
+            Name der Gemeinde
+            <input value={neuName} maxLength={80} onChange={(e) => setNeuName(e.target.value)} placeholder="z. B. Kath. Gemeinde St. Josef" />
+          </label>
+          {neuFehler && (
+            <p className="fehler" role="alert">
+              {neuFehler}
+            </p>
+          )}
+          <button className="btn" disabled={laeuft === 'neu'}>
+            Zugang erstellen
+          </button>
+          <button type="button" className="btn ghost" onClick={() => setNeuOffen(false)}>
+            Abbrechen
+          </button>
+        </form>
+      </Sheet>
+      <Sheet titel="Zugangscode" offen={!!frisch} schliessen={() => setFrisch(null)}>
+        {frisch && <CodeKasten gemeinde={frisch.gemeinde} code={frisch.code} meldung={meldung} />}
+        <button className="btn ghost wide" style={{ marginTop: 10 }} onClick={() => setFrisch(null)}>
+          Fertig
+        </button>
+      </Sheet>
+    </>
+  )
+}

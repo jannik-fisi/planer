@@ -335,6 +335,72 @@ pruefe(!!erfunden.error, 'Aus der App lässt sich keine verschickte Mail erfinde
 const antwort = await leitung.c.from('anfrage_mails').insert({ veranstaltung_id: anfId, art: 'antwort', text: 'Zwei Mikros reichen.' })
 pruefe(!antwort.error, 'Antwort der Ansprechperson lässt sich übernehmen', antwort.error?.message)
 
+console.log('— Gast-Zugang für Gemeinden (Server-Funktion „gaeste“)')
+async function gaeste(sitzung, body) {
+  const r = await fetch(`${API}/functions/v1/gaeste`, {
+    method: 'POST',
+    headers: { apikey: OEFFENTLICH, 'Content-Type': 'application/json', ...(sitzung ? { Authorization: `Bearer ${sitzung.access_token}` } : {}) },
+    body: JSON.stringify(body),
+  })
+  return { status: r.status, body: await r.json().catch(() => ({})) }
+}
+async function alsGast(code) {
+  const r = await gaeste(null, { aktion: 'anmelden', code })
+  if (r.status !== 200) return { r, c: null }
+  const c = neuerClient()
+  const v = await c.auth.verifyOtp({ token_hash: r.body.token_hash, type: 'magiclink' })
+  return { r, c: v.data.session ? c : null, fehler: v.error?.message }
+}
+const fest = await admin.from('veranstaltungen').insert({ titel: 'E2E Ökumenisches Fest', datum: bald, leitung_id: leitungPerson.data.id, erstellt_von: leitungPerson.data.id }).select('id').single()
+const freieAufgabe = await admin.from('aufgaben').insert({ veranstaltung_id: fest.data?.id, titel: 'E2E Kuchen backen', faellig_am: bald }).select('id').single()
+const neuG = await gaeste(leitung.sitzung, { aktion: 'anlegen', name: 'E2E St. Josef', veranstaltung_id: fest.data?.id })
+pruefe(neuG.status === 200 && /^JUKI-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(neuG.body.code ?? '') && neuG.body.eingeladen === true,
+  'Leitung legt eine Gemeinde an, bekommt den Code und lädt sie gleich ein', JSON.stringify(neuG.body))
+const gDoppelt = await gaeste(leitung.sitzung, { aktion: 'anlegen', name: 'e2e st. josef' })
+pruefe(gDoppelt.status === 409, 'Dieselbe Gemeinde lässt sich nicht doppelt anlegen', JSON.stringify(gDoppelt.body))
+const ohneLogin = await gaeste(null, { aktion: 'anlegen', name: 'Hack' })
+pruefe(ohneLogin.status === 401, 'Ohne Anmeldung legt niemand Gemeinden an', `Status ${ohneLogin.status}`)
+const gFalsch = await gaeste(null, { aktion: 'anmelden', code: 'JUKI-AAAA-BBBB-CCCC' })
+pruefe(gFalsch.status === 401, 'Ein falscher Code wird abgelehnt', JSON.stringify(gFalsch.body))
+
+const g1 = await alsGast(neuG.body.code?.toLowerCase().replace(/-/g, ' '))
+pruefe(!!g1.c, 'Gast meldet sich mit dem Code an (auch klein geschrieben und mit Leerzeichen)', JSON.stringify(g1.r.body) + (g1.fehler ?? ''))
+if (g1.c) {
+  const sieht = await g1.c.from('veranstaltungen').select('titel')
+  const titel = (sieht.data ?? []).map((x) => x.titel)
+  pruefe(titel.length === 1 && titel[0] === 'E2E Ökumenisches Fest', 'Gast sieht nur die Veranstaltung, zu der die Gemeinde eingeladen ist', JSON.stringify(titel))
+  const uebern = await g1.c.from('aufgaben').update({ gemeinde_id: neuG.body.gemeinde_id, person_id: null }).eq('id', freieAufgabe.data?.id).select('id')
+  pruefe(!uebern.error && uebern.data?.length === 1, 'Gast übernimmt eine freie Aufgabe für die Gemeinde', uebern.error?.message)
+  const kom = await g1.c.from('kommentare').insert({ aufgabe_id: freieAufgabe.data?.id, text: 'Wir bringen zwei Kuchen.' })
+  pruefe(!kom.error, 'Gast kommentiert die Aufgabe', kom.error?.message)
+  const mails = await g1.c.from('personen_emails').select('email')
+  pruefe((mails.data ?? []).length === 0, 'Gast sieht keine E-Mail-Adressen')
+}
+const codes = await leitung.c.rpc('gemeinde_zugaenge')
+pruefe((codes.data ?? []).some((x) => x.code === neuG.body.code), 'Leitung sieht den Code unter „Gemeinden“')
+
+const nc = await gaeste(leitung.sitzung, { aktion: 'neuer_code', gemeinde_id: neuG.body.gemeinde_id })
+pruefe(nc.status === 200 && nc.body.code !== neuG.body.code, 'Leitung erzeugt einen neuen Code', JSON.stringify(nc.body))
+const alt = await gaeste(null, { aktion: 'anmelden', code: neuG.body.code })
+pruefe(alt.status === 401, 'Der alte Code gilt nicht mehr', `Status ${alt.status}`)
+if (g1.c) {
+  const nachher = await g1.c.from('veranstaltungen').select('id')
+  pruefe(!!nachher.error || (nachher.data ?? []).length === 0, 'Wer mit dem alten Code angemeldet war, sieht nichts mehr')
+}
+const g2 = await alsGast(nc.body.code)
+pruefe(!!g2.c, 'Mit dem neuen Code klappt die Anmeldung', JSON.stringify(g2.r.body))
+if (g2.c) {
+  const auf = await g2.c.from('aufgaben').select('titel, gemeinde_id').eq('id', freieAufgabe.data?.id).maybeSingle()
+  pruefe(auf.data?.gemeinde_id === neuG.body.gemeinde_id, 'Übernommene Aufgaben bleiben bei der Gemeinde (neues Konto, gleiche Gemeinde)')
+}
+await leitung.c.from('gemeinden').update({ gesperrt: true }).eq('id', neuG.body.gemeinde_id)
+const gesperrt = await gaeste(null, { aktion: 'anmelden', code: nc.body.code })
+pruefe(gesperrt.status === 403, 'Gesperrte Gemeinde kann sich nicht anmelden', JSON.stringify(gesperrt.body))
+if (g2.c) {
+  const nichts = await g2.c.from('veranstaltungen').select('id')
+  pruefe((nichts.data ?? []).length === 0, 'Gesperrte Gemeinde sieht sofort nichts mehr')
+}
+
 console.log('— Abmelden')
 await leitung.c.auth.signOut({ scope: 'global' })
 const danach = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Y', email: 'y@e2e.invalid' })

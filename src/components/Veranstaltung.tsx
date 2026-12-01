@@ -255,13 +255,21 @@ export function AufgabeSheet({
               disabled={laeuft}
               onChange={(e) => {
                 const w = e.target.value
-                if (w.startsWith('g:')) return
+                if (w.startsWith('g:')) {
+                  const g = w.slice(2)
+                  if (g !== aufgabe.gemeindeId) void aendern({ person_id: null, gemeinde_id: g }, `${d.gemeinden.get(g) ?? 'Die Gemeinde'} ist zuständig.`, true)
+                  return
+                }
                 const name = w ? personName(d, w) : ''
                 void aendern({ person_id: w || null, gemeinde_id: null }, w ? `${name} ist zuständig.` : 'Sucht jetzt wieder jemanden.', true)
               }}
             >
               <option value="">Noch offen</option>
-              {aufgabe.gemeindeId && <option value={`g:${aufgabe.gemeindeId}`}>{d.gemeinden.get(aufgabe.gemeindeId) ?? 'Gemeinde'}</option>}
+              {[...new Set([...(aufgabe.gemeindeId ? [aufgabe.gemeindeId] : []), ...d.gaeste.filter((g) => g.veranstaltungId === v.id).map((g) => g.gemeindeId)])].map((g) => (
+                <option key={g} value={`g:${g}`}>
+                  {d.gemeinden.get(g) ?? 'Gemeinde'} (Gast)
+                </option>
+              ))}
               {leute.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.id === ich.id ? `${p.name} (du)` : p.name}

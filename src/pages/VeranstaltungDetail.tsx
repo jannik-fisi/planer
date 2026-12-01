@@ -7,6 +7,7 @@ import { KonzeptSheet, KonzeptZeile, Nachbesprechung, NochmalSheet } from '../co
 import { DateienReiter, LinkSheet } from '../components/Dateien'
 import { Sitzung } from '../components/Sitzung'
 import { AnfrageKarte, KontaktSheet, TechnikReiter } from '../components/Technik'
+import { GaesteKarte } from '../components/Gaeste'
 import { useAnmeldung } from '../lib/anmeldung'
 import { supabase } from '../lib/supabase'
 import {
@@ -433,7 +434,7 @@ function WerMachtWas({
         ))}
         {!leute.length && !gemeinden.length && <div className="empty">Noch niemand eingeteilt.</div>}
       </div>
-      <p className="meta hinweis-text">Gäste anderer Gemeinden einladen kommt später (Gast-Codes).</p>
+      <GaesteKarte v={v} d={d} ich={ich} geaendert={geaendert} />
     </>
   )
 }
