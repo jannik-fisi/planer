@@ -783,6 +783,23 @@ select test.erlaubt($$insert into public.erinnerungen_gesendet (art, bezug, pers
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Erinnerungen zweimal täglich (Zeitplan in der Datenbank)
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Zeitplan der Erinnerungen'
+select test.pruefe((select length(wert) from public.app_schluessel where name = 'job_token') >= 60, 'Zufalls-Ausweis für den Zeitplan ist angelegt');
+select test.als('Leitung');
+select test.verboten($$select privat.erinnerungen_ausloesen('morgens')$$, 'Aus der App lässt sich der Zeitplan nicht auslösen');
+reset role;
+select exists (select 1 from pg_extension where extname = 'pg_cron') as mit_cron \gset
+\if :mit_cron
+select test.pruefe((select count(*) from cron.job where jobname in ('erinnerungen-morgens', 'erinnerungen-nachmittags')) = 2,
+  'Zeitplan morgens und nachmittags ist eingetragen');
+\else
+\echo '  (kein pg_cron in dieser Datenbank, Zeitplan-Prüfung übersprungen)'
+\endif
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo
