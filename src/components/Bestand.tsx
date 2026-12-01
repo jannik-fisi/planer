@@ -1,6 +1,7 @@
 // Etappe 5b-1: Technik-Bestand – Teile und Cases, Defekte mit Foto, Inventur
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Sheet } from './Bausteine'
+import { ImportSheet } from './BestandImport'
 import { personName } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
 import {
@@ -39,6 +40,7 @@ export function BestandAnsicht({
   const [defektFuer, setDefektFuer] = useState<string | null>(null)
   const [laeuft, setLaeuft] = useState(false)
   const [abbrechen, setAbbrechen] = useState(false)
+  const [importieren, setImportieren] = useState(false)
   const inv = b.inventur
   const h = heute()
 
@@ -47,7 +49,7 @@ export function BestandAnsicht({
     return b.teile.filter(
       (t) =>
         (filter === 'Alle' || (filter === 'Cases' ? t.istCase : filter === 'Defekt' ? offeneDefekte(b, t.id) > 0 : t.kategorie === filter)) &&
-        (!q || `${t.name} ${t.inhalt ?? ''} ${t.lagerort ?? ''}`.toLowerCase().includes(q)),
+        (!q || `${t.name} ${t.inhalt ?? ''} ${t.lagerort ?? ''} ${t.inventarnummern ?? ''}`.toLowerCase().includes(q) || inventarTreffer(t.inventarnummern, q)),
     )
   }, [b, suche, filter])
 
@@ -117,10 +119,15 @@ export function BestandAnsicht({
           <button className="btn ghost" disabled={laeuft} onClick={() => void ausfuehren(() => supabase.from('inventuren').insert({}), 'Inventur gestartet. Jetzt die Teile abhaken.')}>
             Inventur starten
           </button>
+          {ich.istLeitung && (
+            <button className="btn ghost" style={{ gridColumn: '1 / -1' }} onClick={() => setImportieren(true)}>
+              Aus Tabelle importieren (CSV)
+            </button>
+          )}
         </div>
       )}
 
-      <input type="search" value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen, z. B. Mikro oder XLR" aria-label="Technik suchen" style={{ marginBottom: 10 }} />
+      <input type="search" value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen, z. B. Mikro, XLR oder Inventarnummer" aria-label="Technik suchen" style={{ marginBottom: 10 }} />
       <div className="chips" role="toolbar" aria-label="Kategorie">
         {FILTER.map((f) => (
           <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -139,6 +146,7 @@ export function BestandAnsicht({
               <button className="tbtn" onClick={() => setTeilId(t.id)}>
                 <span className="t">{t.name}</span>
                 {t.inhalt && <span className="meta">Inhalt: {t.inhalt}</span>}
+                {t.inventarnummern && <span className="meta">Inv.-Nr. {t.inventarnummern}</span>}
                 <span className="meta">
                   <span>
                     {t.anzahl} Stück{t.lagerort ? ` · ${t.lagerort}` : ''}
@@ -214,6 +222,17 @@ export function BestandAnsicht({
           await geaendert(text)
         }}
       />
+      {ich.istLeitung && (
+        <ImportSheet
+          offen={importieren}
+          b={b}
+          schliessen={() => setImportieren(false)}
+          fertig={async (text) => {
+            setImportieren(false)
+            await geaendert(text)
+          }}
+        />
+      )}
       <DefektSheet
         teil={b.teile.find((t) => t.id === defektFuer) ?? null}
         b={b}
@@ -225,6 +244,13 @@ export function BestandAnsicht({
       />
     </>
   )
+}
+
+/** Steckt eine gesuchte Nummer in einem Bereich wie „64002–64030“? */
+function inventarTreffer(nummern: string | null, q: string) {
+  if (!nummern || !/^\d+$/.test(q)) return false
+  const n = Number(q)
+  return [...nummern.matchAll(/(\d+)\s*[–-]\s*(\d+)/g)].some((m) => Number(m[1]) <= n && n <= Number(m[2]))
 }
 
 /** Bild aus dem privaten Speicher (Defekt-Foto, Unterschrift): kurzlebiger Link, nur für Technik und Leitung */
@@ -267,7 +293,7 @@ function TeilSheet({
   defektMelden: (teilId: string) => void
   fertig: (text: string, schliessen?: boolean) => Promise<void>
 }) {
-  const [f, setF] = useState({ name: '', kategorie: 'Ton' as Kategorie, anzahl: '1', lagerort: '', istCase: false, inhalt: '', notiz: '' })
+  const [f, setF] = useState({ name: '', kategorie: 'Ton' as Kategorie, anzahl: '1', lagerort: '', istCase: false, inhalt: '', notiz: '', inventarnummern: '' })
   const [fehler, setFehler] = useState('')
   const [laeuft, setLaeuft] = useState(false)
   const [loeschen, setLoeschen] = useState(false)
@@ -276,8 +302,8 @@ function TeilSheet({
     if (!offen) return
     setF(
       teil
-        ? { name: teil.name, kategorie: teil.kategorie, anzahl: String(teil.anzahl), lagerort: teil.lagerort ?? '', istCase: teil.istCase, inhalt: teil.inhalt ?? '', notiz: teil.notiz ?? '' }
-        : { name: '', kategorie: 'Ton', anzahl: '1', lagerort: '', istCase: false, inhalt: '', notiz: '' },
+        ? { name: teil.name, kategorie: teil.kategorie, anzahl: String(teil.anzahl), lagerort: teil.lagerort ?? '', istCase: teil.istCase, inhalt: teil.inhalt ?? '', notiz: teil.notiz ?? '', inventarnummern: teil.inventarnummern ?? '' }
+        : { name: '', kategorie: 'Ton', anzahl: '1', lagerort: '', istCase: false, inhalt: '', notiz: '', inventarnummern: '' },
     )
     setFehler('')
     setLoeschen(false)
@@ -300,6 +326,7 @@ function TeilSheet({
       ist_case: f.istCase,
       inhalt: f.inhalt.trim() || null,
       notiz: f.notiz.trim() || null,
+      inventarnummern: f.inventarnummern.trim() || null,
     }
     setLaeuft(true)
     const { error } = teil ? await supabase.from('teile').update(werte).eq('id', teil.id) : await supabase.from('teile').insert(werte)
@@ -368,6 +395,10 @@ function TeilSheet({
             <input value={f.inhalt} onChange={(e) => setF({ ...f, inhalt: e.target.value })} placeholder="z. B. XLR 10 m ×10, Strom ×6" maxLength={1000} />
           </label>
         )}
+        <label>
+          Inventarnummern
+          <input value={f.inventarnummern} onChange={(e) => setF({ ...f, inventarnummern: e.target.value })} placeholder="z. B. 60001–60005" maxLength={1000} />
+        </label>
         <label>
           Notiz
           <textarea rows={2} value={f.notiz} onChange={(e) => setF({ ...f, notiz: e.target.value })} placeholder="z. B. Akku hält nur 2 Stunden" maxLength={1000} />

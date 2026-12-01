@@ -962,6 +962,28 @@ select test.verboten('select * from public.termine', 'Ohne Anmeldung sieht man k
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Bestand-Import: mehrere Teile auf einmal, Inventarnummern
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Bestand-Import'
+update public.personen set ist_leitung = true where id = 'e1000000-0000-4000-8000-000000000001';
+select test.als('Leitung');
+select test.erlaubt($$insert into public.teile (name, kategorie, anzahl, lagerort, inventarnummern) values
+    ('T: XLR 1m', 'Kabel', 5, 'Lager', '60001–60005'), ('T: XLR 10m', 'Kabel', 30, 'Lager', '63001, 64002–64030')$$,
+  'Leitung importiert mehrere Teile auf einmal, mit Inventarnummern');
+reset role;
+select test.als('Tim');
+select test.erlaubt($$update public.teile set inventarnummern = '63001–63030' where name = 'T: XLR 10m'$$,
+  'Technik korrigiert Inventarnummern');
+select test.verboten($$insert into public.teile (name, inventarnummern) values ('T: Zu lang', repeat('1', 1001))$$,
+  'Inventarnummern höchstens 1000 Zeichen');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from public.teile where inventarnummern is not null$$) = 0,
+  'Mitglieder sehen keinen Bestand (auch keine Inventarnummern)');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

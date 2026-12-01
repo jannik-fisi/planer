@@ -323,13 +323,27 @@ pruefe(pm.status === 200 && !!pmMail && (await mailText(pmMail.ID)).includes('2�
 const pm2 = await mailsAufruf(leitung.sitzung, { aktion: 'protokoll', protokoll_id: prot.data?.id })
 pruefe(pm2.status === 200 && pm2.body.gesendet === false, 'Das Protokoll geht nur einmal raus', JSON.stringify(pm2.body))
 
+// Rückgabe: Die Mail listet jedes Teil mit Zustand (Nachweis für die Ansprechperson)
+const teileE2e = await admin.from('teile').insert([{ name: 'E2E Funkmikro', kategorie: 'Ton', anzahl: 4 }, { name: 'E2E Box', kategorie: 'Ton', anzahl: 2 }]).select('id, name')
+const tid = (n) => teileE2e.data?.find((x) => x.name === n)?.id
+await admin.from('reservierungen').insert([
+  { veranstaltung_id: anfId, teil_id: tid('E2E Funkmikro'), anzahl: 2, raus: true, zurueck: true },
+  { veranstaltung_id: anfId, teil_id: tid('E2E Box'), anzahl: 2, raus: true, zurueck: true, beschaedigt: true },
+])
+const rprot = await admin.from('leih_protokolle').insert({ veranstaltung_id: anfId, art: 'rueckgabe', name: 'Frau Test', unterschrift_pfad: 'protokolle/e2e2.png', teile_text: '2× E2E Funkmikro, 2× E2E Box (1× beschädigt zurück)', erstellt_von: leitungPerson.data.id }).select('id').single()
+const rm = await mailsAufruf(leitung.sitzung, { aktion: 'protokoll', protokoll_id: rprot.data?.id })
+const rmMail = await warteAufMail(KONTAKT, 'Rückgabe bestätigt', 0)
+const rmText = rmMail ? await mailText(rmMail.ID) : ''
+pruefe(rm.status === 200 && rmText.includes('2× E2E Funkmikro – vollständig zurück') && rmText.includes('2× E2E Box – zurück, 1× beschädigt') && rmText.includes('beschädigt zurück (siehe Liste)'),
+  'Rückgabe-Mail listet jedes Teil mit Zustand (vollständig / beschädigt)', rmText.slice(0, 600) || JSON.stringify(rm.body))
+
 const ablehnen = await leitung.c.from('technik_anfragen').update({ status: 'abgelehnt', ablehnungsgrund: 'An dem Tag ist alles verliehen.' }).eq('veranstaltung_id', anfId)
 const st3 = await mailsAufruf(leitung.sitzung, { aktion: 'status', veranstaltung_id: anfId })
 const absage = await warteAufMail(KONTAKT, 'abgesagt', 0)
 pruefe(!ablehnen.error && st3.status === 200 && !!absage && (await mailText(absage.ID)).includes('alles verliehen'), 'Abgelehnt → Mail mit Begründung', JSON.stringify(st3.body))
 
 const verlauf = await leitung.c.from('anfrage_mails').select('art').eq('veranstaltung_id', anfId).order('erstellt_am')
-pruefe((verlauf.data ?? []).map((x) => x.art).join(',') === 'annahme,rueckfrage,protokoll,absage', 'Alle verschickten Mails stehen im Mailverlauf der Anfrage', JSON.stringify(verlauf.data))
+pruefe((verlauf.data ?? []).map((x) => x.art).join(',') === 'annahme,rueckfrage,protokoll,protokoll,absage', 'Alle verschickten Mails stehen im Mailverlauf der Anfrage', JSON.stringify(verlauf.data))
 const erfunden = await leitung.c.from('anfrage_mails').insert({ veranstaltung_id: anfId, art: 'zusage', text: 'erfunden' })
 pruefe(!!erfunden.error, 'Aus der App lässt sich keine verschickte Mail erfinden')
 const antwort = await leitung.c.from('anfrage_mails').insert({ veranstaltung_id: anfId, art: 'antwort', text: 'Zwei Mikros reichen.' })

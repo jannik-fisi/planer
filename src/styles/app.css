@@ -298,3 +298,13 @@ img.unterschrift, .unterschrift { max-width: 240px; width: 100%; height: 80px; o
 .termine-vorbei:not([open]) > summary { border-bottom: 0; }
 .dots i.t { background: none; border: 1.5px solid var(--acc); box-sizing: border-box; }
 .legende-ring::before { background: none !important; border: 1.5px solid var(--acc); box-sizing: border-box; border-radius: 50% !important; }
+/* Bestand-Import mit Vorschau */
+.import-liste { margin-top: 10px; }
+.import-zeile { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px; gap: 6px 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.import-zeile:last-child { border-bottom: 0; }
+.import-zeile .cb { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.import-zeile .cb input { width: 22px; height: 22px; min-height: 0; }
+.import-zeile input:not([type='checkbox']), .import-zeile select { min-height: 40px; padding: 6px 8px; font-size: 15px; }
+.import-zeile .voll { grid-column: 1 / -1; }
+.import-zeile.aus { opacity: .5; }
+.import-hinweis { color: var(--org); font-weight: 600; }
