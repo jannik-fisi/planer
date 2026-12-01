@@ -1,0 +1,528 @@
+// Gast-Zugang einer Gemeinde: sieht nur Veranstaltungen, zu denen die Gemeinde eingeladen ist.
+// Dort: Aufgaben übernehmen, abhaken und abgeben, kommentieren, Datei-Links hinzufügen.
+// Was erlaubt ist, entscheiden die Rechte-Regeln der Datenbank (privat.meine_gemeinde()).
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { Avatar, LogoMarke, Sheet, useMeldung } from '../components/Bausteine'
+import { Icon } from '../components/Icon'
+import { UpdateHinweis } from '../components/UpdateHinweis'
+import { linkPruefen } from '../components/Dateien'
+import { personName, zustaendigName } from '../components/Veranstaltung'
+import { Status } from './Status'
+import { istTest } from '../lib/config'
+import { supabase } from '../lib/supabase'
+import { useAnmeldung, type Gast } from '../lib/anmeldung'
+import {
+  datumKurz,
+  datumLang,
+  faelligFarbe,
+  faelligText,
+  fehlerText,
+  tageBis,
+  useDaten,
+  type Aufgabe,
+  type Daten,
+  type Veranstaltung,
+} from '../lib/daten'
+
+export function GastBereich() {
+  const { gast } = useAnmeldung()
+  if (!gast) return null
+  return (
+    <div className="shell">
+      <Routes>
+        <Route index element={<GastStart gast={gast} />} />
+        <Route path="veranstaltungen/:id" element={<GastVeranstaltung gast={gast} />} />
+        <Route path="status" element={<Status />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <UpdateHinweis />
+    </div>
+  )
+}
+
+function GastKopf({ titel, sub, zurueck }: { titel: string; sub?: string; zurueck?: boolean }) {
+  const { abmelden } = useAnmeldung()
+  return (
+    <header className="top">
+      <div className="hrow">
+        {zurueck ? (
+          <Link to="/" className="hbtn" style={{ border: 0, background: 'none', paddingLeft: 0 }}>
+            <Icon name="back" /> Zurück
+          </Link>
+        ) : (
+          <span className="appn">
+            <LogoMarke />
+            JuKi Planer {istTest && <span className="badge-test">TEST</span>}
+          </span>
+        )}
+        {!zurueck && (
+          <button className="hbtn" onClick={() => void abmelden()}>
+            Abmelden
+          </button>
+        )}
+      </div>
+      <h1>{titel}</h1>
+      {sub && <div className="sub">{sub}</div>}
+    </header>
+  )
+}
+
+const meineVeranstaltungen = (d: Daten, gast: Gast) => {
+  const ids = new Set(d.gaeste.filter((g) => g.gemeindeId === gast.gemeindeId).map((g) => g.veranstaltungId))
+  return d.veranstaltungen.filter((v) => ids.has(v.id))
+}
+
+function GastStart({ gast }: { gast: Gast }) {
+  const { daten: d, fehler } = useDaten()
+  const alle = d ? meineVeranstaltungen(d, gast) : []
+  const kommend = alle.filter((v) => tageBis(v.datum) >= 0)
+  const vorbei = alle.filter((v) => tageBis(v.datum) < 0).reverse()
+  const offen = d ? d.aufgaben.filter((a) => a.gemeindeId === gast.gemeindeId && !a.erledigtAm) : []
+
+  return (
+    <>
+      <GastKopf titel={`Willkommen, ${gast.name}!`} sub="Ihr seht nur Veranstaltungen, zu denen eure Gemeinde eingeladen ist." />
+      <main className="main">
+        {fehler && <div className="card note">Die Daten konnten nicht geladen werden. Bist du online?</div>}
+        {!d && !fehler && <div className="card empty">Wird geladen …</div>}
+        {d && (
+          <>
+            {offen.length > 0 && (
+              <>
+                <h3>Eure offenen Aufgaben</h3>
+                <div className="card">
+                  {offen.map((a) => {
+                    const v = d.veranstaltungen.find((x) => x.id === a.veranstaltungId)
+                    return (
+                      <Link key={a.id} to={`/veranstaltungen/${a.veranstaltungId}`} className="row hint">
+                        <span className="grow">
+                          <span className="t">{a.titel}</span>
+                          <span className="meta">
+                            <span>{v?.titel}</span>
+                            <span className={`chip ${faelligFarbe(a.faelligAm)}`}>{faelligText(a.faelligAm)}</span>
+                          </span>
+                        </span>
+                      </Link>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+            <h3>Veranstaltungen</h3>
+            <div className="card">
+              {kommend.map((v) => (
+                <VeranstaltungZeile key={v.id} v={v} d={d} />
+              ))}
+              {!kommend.length && <div className="empty">Gerade ist eure Gemeinde zu keiner kommenden Veranstaltung eingeladen.</div>}
+            </div>
+            {vorbei.length > 0 && (
+              <>
+                <h3>Vorbei</h3>
+                <div className="card">
+                  {vorbei.map((v) => (
+                    <VeranstaltungZeile key={v.id} v={v} d={d} />
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  )
+}
+
+function VeranstaltungZeile({ v, d }: { v: Veranstaltung; d: Daten }) {
+  const frei = d.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.personId && !a.gemeindeId && !a.erledigtAm).length
+  return (
+    <Link to={`/veranstaltungen/${v.id}`} className="row hint">
+      <span className="grow">
+        <span className="t">{v.titel}</span>
+        <span className="meta">
+          <span>{datumKurz(v.datum)}</span>
+          <span>{v.ort}</span>
+          {frei > 0 && tageBis(v.datum) >= 0 && <span className="chip acc">{frei} Aufgaben suchen noch jemanden</span>}
+        </span>
+      </span>
+    </Link>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Eine Veranstaltung
+// ---------------------------------------------------------------------------
+
+function GastVeranstaltung({ gast }: { gast: Gast }) {
+  const { id } = useParams()
+  const { daten: d, fehler, laden } = useDaten()
+  const [meldung, zeigeMeldung] = useMeldung()
+  const [offeneAufgabe, setOffeneAufgabe] = useState<Aufgabe | null>(null)
+  const [linkNeu, setLinkNeu] = useState(false)
+
+  const v = d?.veranstaltungen.find((x) => x.id === id)
+  const eingeladen = !!d && !!v && d.gaeste.some((g) => g.veranstaltungId === v.id && g.gemeindeId === gast.gemeindeId)
+
+  const ausfuehren = async (aenderung: PromiseLike<{ error: { code?: string; message?: string } | null }>, ok: string) => {
+    const { error } = await aenderung
+    zeigeMeldung(error ? fehlerText(error) : ok)
+    await laden()
+  }
+
+  if (fehler) return <GastFehler text="Die Daten konnten nicht geladen werden. Bist du online?" />
+  if (!d) return <GastFehler text="Wird geladen …" />
+  if (!v || !eingeladen) return <GastFehler text="Diese Veranstaltung gibt es nicht (mehr), oder eure Gemeinde ist nicht mehr eingeladen." />
+
+  const aufgaben = d.aufgaben.filter((a) => a.veranstaltungId === v.id)
+  const vorbei = tageBis(v.datum) < 0
+  const zeitplan = d.zeitplan.filter((z) => z.veranstaltungId === v.id)
+  const dateien = d.dateien.filter((x) => x.veranstaltungId === v.id || (v.konzeptId && x.konzeptId === v.konzeptId))
+  const leute = [...new Set(aufgaben.map((a) => a.personId).filter((x): x is string => !!x))].filter((p) => p !== v.leitungId)
+  const andereGemeinden = d.gaeste.filter((g) => g.veranstaltungId === v.id && g.gemeindeId !== gast.gemeindeId).map((g) => g.gemeindeId)
+
+  const zeile = (a: Aufgabe) => {
+    const unsere = a.gemeindeId === gast.gemeindeId
+    const frei = !a.personId && !a.gemeindeId
+    const kommentare = d.kommentarAnzahl.get(a.id) ?? 0
+    return (
+      <div className={`row${a.erledigtAm ? ' done' : ''}`} key={a.id}>
+        <button
+          className={`chk${a.erledigtAm ? ' on' : ''}`}
+          disabled={!unsere}
+          aria-label={a.erledigtAm ? `„${a.titel}“ wieder öffnen` : `„${a.titel}“ abhaken`}
+          aria-pressed={!!a.erledigtAm}
+          onClick={() =>
+            void ausfuehren(
+              supabase.from('aufgaben').update({ erledigt_am: a.erledigtAm ? null : new Date().toISOString() }).eq('id', a.id),
+              a.erledigtAm ? 'Wieder offen.' : 'Erledigt. Danke!',
+            )
+          }
+        >
+          {a.erledigtAm && <Icon name="check" />}
+        </button>
+        <button className="tbtn" onClick={() => setOffeneAufgabe(a)}>
+          <span className="t">{a.titel}</span>
+          <span className="meta">
+            {!frei && <span>{unsere ? 'Ihr' : zustaendigName(d, a)}</span>}
+            {!a.erledigtAm && <span className={`chip ${faelligFarbe(a.faelligAm)}`}>{faelligText(a.faelligAm)}</span>}
+            {kommentare > 0 && (
+              <span className="chip">
+                {kommentare} {kommentare === 1 ? 'Kommentar' : 'Kommentare'}
+              </span>
+            )}
+          </span>
+        </button>
+        {frei && !a.erledigtAm && !vorbei ? (
+          <button
+            className="btn sm ghost"
+            onClick={() =>
+              void ausfuehren(
+                supabase.from('aufgaben').update({ gemeinde_id: gast.gemeindeId, person_id: null }).eq('id', a.id),
+                'Übernommen. Die JuKi sieht, dass ihr euch kümmert.',
+              )
+            }
+          >
+            Übernehmen
+          </button>
+        ) : a.personId ? (
+          <Avatar id={a.personId} name={personName(d, a.personId)} />
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <GastKopf titel={v.titel} sub={`${datumLang(v.datum)} · ${v.ort}${v.leitungId ? ` · Leitung: ${personName(d, v.leitungId)}` : ''}`} zurueck />
+      <main className="main">
+        {zeitplan.length > 0 && (
+          <div className="card note">
+            <b>Zeitplan</b>
+            <div style={{ marginTop: 6 }}>
+              {zeitplan.map((z) => (
+                <div className="pl" key={z.id}>
+                  <b>{z.uhrzeit}</b>
+                  <span>{z.was}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <h3>Aufgaben</h3>
+        <div className="card">
+          {aufgaben.map(zeile)}
+          {!aufgaben.length && <div className="empty">Noch keine Aufgaben.</div>}
+        </div>
+        <p className="meta hinweis-text">
+          Übernehmt freie Aufgaben für eure Gemeinde. Tippt auf eine Aufgabe, um Fragen zu stellen oder Infos zu geben.
+        </p>
+
+        <h3>Dateien</h3>
+        <div className="card">
+          {dateien.map((x) => (
+            <div className="row wrap" key={x.id}>
+              <a className="grow" href={x.link ?? '#'} target="_blank" rel="noopener noreferrer">
+                <span className="t">{x.titel}</span>
+                <span className="meta">
+                  <span>
+                    {x.personId ? `von ${personName(d, x.personId)}` : x.gemeindeId === gast.gemeindeId ? 'von euch' : x.gemeindeId ? `von ${d.gemeinden.get(x.gemeindeId) ?? 'Gast'}` : ''}
+                  </span>
+                  <span>{datumKurz(x.erstelltAm)}</span>
+                </span>
+              </a>
+              {x.gemeindeId === gast.gemeindeId && (
+                <button
+                  className="btn sm ghost"
+                  onClick={() => void ausfuehren(supabase.from('dateien').delete().eq('id', x.id), 'Link entfernt.')}
+                >
+                  Entfernen
+                </button>
+              )}
+            </div>
+          ))}
+          {!dateien.length && <div className="empty">Noch keine Dateien.</div>}
+        </div>
+        {!vorbei && (
+          <button className="btn ghost wide" onClick={() => setLinkNeu(true)}>
+            + Link zu einer Datei
+          </button>
+        )}
+
+        <h3>Wer macht's</h3>
+        <div className="card">
+          {v.leitungId && (
+            <div className="row">
+              <Avatar id={v.leitungId} name={personName(d, v.leitungId)} />
+              <div className="grow">
+                <span className="t">{personName(d, v.leitungId)}</span>
+                <div className="meta">Leitung der Veranstaltung</div>
+              </div>
+            </div>
+          )}
+          {leute.map((p) => (
+            <div className="row" key={p}>
+              <Avatar id={p} name={personName(d, p)} />
+              <div className="grow">
+                <span className="t">{personName(d, p)}</span>
+                <div className="meta">
+                  {aufgaben
+                    .filter((a) => a.personId === p)
+                    .map((a) => a.titel)
+                    .join(', ')}
+                </div>
+              </div>
+            </div>
+          ))}
+          <div className="row">
+            <Avatar id={gast.gemeindeId} name={gast.name} />
+            <div className="grow">
+              <span className="t">{gast.name} (ihr)</span>
+              <div className="meta">
+                {aufgaben
+                  .filter((a) => a.gemeindeId === gast.gemeindeId)
+                  .map((a) => a.titel)
+                  .join(', ') || 'Noch keine Aufgaben'}
+              </div>
+            </div>
+          </div>
+          {andereGemeinden.map((g) => (
+            <div className="row" key={g}>
+              <Avatar id={g} name={d.gemeinden.get(g) ?? 'Gast'} />
+              <div className="grow">
+                <span className="t">{d.gemeinden.get(g) ?? 'Gemeinde'}</span>
+                <div className="meta">Gast</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </main>
+
+      <KommentarSheet a={offeneAufgabe} d={d} gast={gast} schliessen={() => setOffeneAufgabe(null)} geaendert={laden} />
+      <LinkSheet
+        offen={linkNeu}
+        v={v}
+        schliessen={() => setLinkNeu(false)}
+        fertig={async (text) => {
+          setLinkNeu(false)
+          zeigeMeldung(text)
+          await laden()
+        }}
+      />
+      {meldung}
+    </>
+  )
+}
+
+function GastFehler({ text }: { text: string }) {
+  return (
+    <>
+      <GastKopf titel="Veranstaltung" zurueck />
+      <main className="main">
+        <div className="card empty">{text}</div>
+      </main>
+    </>
+  )
+}
+
+type Kommentar = { id: string; personId: string | null; gemeindeId: string | null; text: string; erstelltAm: string }
+
+function KommentarSheet({
+  a,
+  d,
+  gast,
+  schliessen,
+  geaendert,
+}: {
+  a: Aufgabe | null
+  d: Daten
+  gast: Gast
+  schliessen: () => void
+  geaendert: () => Promise<void>
+}) {
+  const [liste, setListe] = useState<Kommentar[]>([])
+  const [text, setText] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  const laden = useCallback(async () => {
+    if (!a) return
+    const { data } = await supabase.from('kommentare').select('id, person_id, gemeinde_id, text, erstellt_am').eq('aufgabe_id', a.id).order('erstellt_am')
+    setListe((data ?? []).map((k) => ({ id: k.id, personId: k.person_id, gemeindeId: k.gemeinde_id, text: k.text, erstelltAm: k.erstellt_am })))
+  }, [a])
+  useEffect(() => {
+    setText('')
+    setFehler('')
+    void laden()
+  }, [laden])
+
+  const senden = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!a || !text.trim()) return setFehler('Schreib zuerst etwas.')
+    setLaeuft(true)
+    const { error } = await supabase.from('kommentare').insert({ aufgabe_id: a.id, text: text.trim() })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    setText('')
+    await laden()
+    await geaendert()
+  }
+
+  const unsere = a?.gemeindeId === gast.gemeindeId
+  return (
+    <Sheet titel={a?.titel ?? 'Aufgabe'} offen={!!a} schliessen={schliessen}>
+      {a && (
+        <>
+          <p className="meta" style={{ display: 'block' }}>
+            {a.personId || a.gemeindeId ? `Zuständig: ${unsere ? 'ihr' : zustaendigName(d, a)}` : 'Sucht noch jemanden'} · {faelligText(a.faelligAm)}
+          </p>
+          {a.beschreibung && <p style={{ whiteSpace: 'pre-wrap' }}>{a.beschreibung}</p>}
+          {unsere && !a.erledigtAm && (
+            <button
+              className="btn ghost wide"
+              disabled={laeuft}
+              onClick={async () => {
+                setLaeuft(true)
+                const { error } = await supabase.from('aufgaben').update({ gemeinde_id: null, person_id: null }).eq('id', a.id)
+                setLaeuft(false)
+                if (error) return setFehler(fehlerText(error))
+                await geaendert()
+                schliessen()
+              }}
+            >
+              Aufgabe wieder abgeben
+            </button>
+          )}
+          <h3>Kommentare</h3>
+          <div className="card">
+            {liste.map((k) => {
+              const name = k.personId ? personName(d, k.personId) : k.gemeindeId === gast.gemeindeId ? `${gast.name} (ihr)` : (d.gemeinden.get(k.gemeindeId ?? '') ?? 'Gast')
+              return (
+                <div className="cm" key={k.id}>
+                  <Avatar id={k.personId ?? k.gemeindeId ?? ''} name={name} />
+                  <div className="grow">
+                    <b>{name}</b>{' '}
+                    <span className="meta" style={{ display: 'inline' }}>
+                      {datumKurz(k.erstelltAm)}
+                    </span>
+                    <p>{k.text}</p>
+                  </div>
+                </div>
+              )
+            })}
+            {!liste.length && <div className="empty">Noch keine Kommentare. Fragen und Infos hier statt in WhatsApp.</div>}
+          </div>
+          <form className="form" style={{ padding: '10px 0 0' }} onSubmit={senden}>
+            <textarea rows={2} value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} placeholder="Frage oder Info zur Aufgabe" aria-label="Kommentar" />
+            {fehler && (
+              <p className="fehler" role="alert">
+                {fehler}
+              </p>
+            )}
+            <button className="btn" disabled={laeuft}>
+              Senden
+            </button>
+            <button type="button" className="btn ghost" onClick={schliessen}>
+              Schließen
+            </button>
+          </form>
+        </>
+      )}
+    </Sheet>
+  )
+}
+
+function LinkSheet({ offen, v, schliessen, fertig }: { offen: boolean; v: Veranstaltung; schliessen: () => void; fertig: (text: string) => Promise<void> }) {
+  const [titel, setTitel] = useState('')
+  const [link, setLink] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  useEffect(() => {
+    if (offen) {
+      setTitel('')
+      setLink('')
+      setFehler('')
+    }
+  }, [offen])
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!titel.trim()) return setFehler('Bitte einen Namen für die Datei eintragen.')
+    const l = linkPruefen(link)
+    if (!l.ok) return setFehler(l.fehler)
+    setLaeuft(true)
+    const { error } = await supabase.from('dateien').insert({ veranstaltung_id: v.id, titel: titel.trim(), link: l.link })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await fertig('Link hinzugefügt. Alle Beteiligten können die Datei öffnen.')
+  }
+
+  return (
+    <Sheet titel="Link zu einer Datei" offen={offen} schliessen={schliessen}>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern} noValidate>
+        <label>
+          Name
+          <input value={titel} maxLength={160} onChange={(e) => setTitel(e.target.value)} placeholder="z. B. Ablauf Gottesdienst" />
+        </label>
+        <label>
+          Link
+          <input value={link} inputMode="url" autoCapitalize="off" onChange={(e) => setLink(e.target.value)} placeholder="https://…" />
+        </label>
+        <p className="meta" style={{ margin: 0 }}>
+          Die Datei bleibt bei euch (z. B. OneDrive oder Google Drive). Achtet darauf, dass der Link für alle mit dem Link lesbar ist.
+        </p>
+        {fehler && (
+          <p className="fehler" role="alert">
+            {fehler}
+          </p>
+        )}
+        <button className="btn" disabled={laeuft}>
+          Hinzufügen
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}

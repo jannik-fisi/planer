@@ -12,9 +12,10 @@ import { Profil } from './pages/Profil'
 import { Status } from './pages/Status'
 import { Anmelden } from './pages/Anmelden'
 import { KeinZugang } from './pages/KeinZugang'
+import { GastBereich } from './pages/Gast'
 
 function Seiten() {
-  const { laedt, sitzung, ich } = useAnmeldung()
+  const { laedt, sitzung, ich, gast } = useAnmeldung()
 
   if (laedt) {
     return (
@@ -25,6 +26,9 @@ function Seiten() {
       </div>
     )
   }
+
+  // Gast einer Gemeinde (Zugangscode): eigener, kleiner Bereich
+  if (sitzung && !ich && gast) return <GastBereich />
 
   // Nicht angemeldet: nur Anmelden und Status (zum Prüfen der Verbindung)
   if (!sitzung || !ich) {

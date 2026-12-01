@@ -405,6 +405,22 @@ select test.pruefe(test.anzahl('select * from public.veranstaltungen') = 0,
   'Gesperrte Gemeinde sieht nichts mehr, obwohl sie eingeladen ist');
 reset role;
 
+-- Zugangscodes: nur der Server und (über gemeinde_zugaenge) die Leitung
+insert into public.gemeinde_codes (gemeinde_id, code)
+  select id, 'TESTCODE2345' from public.gemeinden where name = 'Test-Gemeinde Nord' on conflict do nothing;
+select test.als('Nord');
+select test.verboten('select * from public.gemeinde_codes', 'Gast kommt nicht an die Codetabelle');
+select test.pruefe(test.anzahl('select * from public.gemeinde_zugaenge()') = 0, 'Gast sieht keine Codes');
+reset role;
+select test.als('Mia');
+select test.verboten('select * from public.gemeinde_codes', 'Mitglied kommt nicht an die Codetabelle');
+select test.pruefe(test.anzahl('select * from public.gemeinde_zugaenge()') = 0, 'Mitglied sieht keine Codes');
+reset role;
+select test.als('Leitung');
+select test.pruefe((select code from public.gemeinde_zugaenge() z join public.gemeinden g on g.id = z.gemeinde_id
+                    where g.name = 'Test-Gemeinde Nord') = 'JUKI-TEST-CODE-2345', 'Leitung sieht den Code zum Weitergeben');
+reset role;
+
 -- ---------------------------------------------------------------------------
 -- Leitung
 -- ---------------------------------------------------------------------------

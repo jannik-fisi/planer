@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Kopf } from '../components/Layout'
+import { GemeindenVerwaltung } from '../components/Gaeste'
 import { Avatar, Sheet, datumKurz, useMeldung } from '../components/Bausteine'
 import { supabase } from '../lib/supabase'
 import { funktionsFehler, useAnmeldung } from '../lib/anmeldung'
@@ -252,8 +253,7 @@ export function Mitglieder() {
           </p>
         </details>
 
-        <h3>Gemeinden mit Gastzugang</h3>
-        <div className="card empty">Kommt im nächsten Schritt (Gast-Codes).</div>
+        <GemeindenVerwaltung meldung={zeigeMeldung} />
       </main>
 
       <EinladenSheet

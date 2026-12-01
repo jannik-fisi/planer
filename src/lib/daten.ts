@@ -67,6 +67,9 @@ export type Daten = {
   aufgaben: Aufgabe[]
   personen: Map<string, PersonKurz>
   gemeinden: Map<string, string>
+  gemeindenGesperrt: Set<string>
+  /** Zu welchen Veranstaltungen welche Gemeinde eingeladen ist */
+  gaeste: { veranstaltungId: string; gemeindeId: string }[]
   technik: Map<string, TechnikAnfrage>
   ansprechpersonen: Map<string, Ansprechperson>
   vorOrt: { veranstaltungId: string; personId: string }[]
@@ -79,14 +82,14 @@ export type Daten = {
 }
 
 async function ladeAlles(): Promise<Daten> {
-  const [v, a, p, g, t, o, h, e, z, k, kz, df, ap] = await Promise.all([
+  const [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg] = await Promise.all([
     supabase
       .from('veranstaltungen')
       .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht, nachbesprechung')
       .order('datum'),
     supabase.from('aufgaben').select('id, veranstaltung_id, titel, beschreibung, person_id, gemeinde_id, faellig_am, erledigt_am').order('faellig_am'),
     supabase.from('personen').select('id, name, entfernt_am, ist_technik').order('name'),
-    supabase.from('gemeinden').select('id, name'),
+    supabase.from('gemeinden').select('id, name, gesperrt').order('name'),
     supabase.from('technik_anfragen').select('veranstaltung_id, status, zustaendig_id, beschreibung, angefragt_von_person, angefragt_von_gemeinde, ablehnungsgrund'),
     supabase.from('technik_vor_ort').select('veranstaltung_id, person_id'),
     supabase.from('helfende').select('veranstaltung_id, person_id'),
@@ -97,8 +100,9 @@ async function ladeAlles(): Promise<Daten> {
     supabase.from('dateien').select('id, veranstaltung_id, konzept_id, titel, link, person_id, gemeinde_id, erstellt_am').order('erstellt_am'),
     // Kontaktdaten von außen: nur Technik, Leitung, wer eingetragen hat und die Veranstaltungsleitung
     supabase.from('ansprechpersonen').select('veranstaltung_id, name, handy, email'),
+    supabase.from('veranstaltung_gemeinden').select('veranstaltung_id, gemeinde_id'),
   ])
-  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df, ap].find((x) => x.error)
+  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg].find((x) => x.error)
   if (fehler?.error) throw fehler.error
 
   const paare = (rows: { veranstaltung_id: string; person_id: string }[] | null) =>
@@ -135,6 +139,8 @@ async function ladeAlles(): Promise<Daten> {
     })),
     personen: new Map((p.data ?? []).map((r) => [r.id, { id: r.id, name: r.name, entfernt: !!r.entfernt_am, istTechnik: r.ist_technik }])),
     gemeinden: new Map((g.data ?? []).map((r) => [r.id, r.name])),
+    gemeindenGesperrt: new Set((g.data ?? []).filter((r) => r.gesperrt).map((r) => r.id)),
+    gaeste: (vg.data ?? []).map((r) => ({ veranstaltungId: r.veranstaltung_id, gemeindeId: r.gemeinde_id })),
     technik: new Map(
       (t.data ?? []).map((r) => [
         r.veranstaltung_id,

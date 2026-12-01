@@ -32,6 +32,8 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `functions/erinnerungen/` | Server-Funktion: Schlüssel für die App, „Erinnerung testen“, täglicher Lauf (Erinnerungen, Überfällig, kein Techniker, Aufräumen) |
 | `migrations/…_erinnerung_nachmittags.sql` | Zweite Erinnerung nachmittags (heute/morgen fällig); Zeitplan in der Datenbank (pg_cron + pg_net, morgens ~7 Uhr, nachmittags ~16 Uhr) mit eigenem Ausweis `job_token` |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
+| `functions/gaeste/` | Server-Funktion: Gast-Zugang für Gemeinden – mit Code anmelden, Gemeinde anlegen (mit Code), neuer Code (Leitung) |
+| `migrations/…_gast_zugang.sql` | Zugangscodes (`gemeinde_codes`, nur Server) und `gemeinde_zugaenge()` (Codes für die Leitung) |
 | `functions/mails/` | Server-Funktion: Mails an Ansprechpersonen von außen (Angenommen/Geplant/Abgelehnt, Rückfrage mit Antwort-an, Leih-Protokoll), Probe-Mail für die Leitung |
 | `migrations/…_mails.sql` | Mailverlauf: aus der App nur „Antwort übernehmen“ (und wieder entfernen); verschickte Mails trägt nur der Server ein |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
@@ -102,6 +104,16 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 3. In der App mit dieser Adresse anmelden. Alle weiteren Leute lädt die Leitung danach in der App ein.
 
 Die eigene Adresse steht dabei nur in der Datenbank, nie im Repository.
+
+## Gast-Zugang für Gemeinden
+
+- Jede Gemeinde hat **einen festen Code** (`JUKI-XXXX-XXXX-XXXX`, 60 Bit Zufall, ohne 0/O/1/I). Anmelden in der App über
+  „Gast einer Gemeinde? Mit Zugangscode anmelden“. Die Funktion `functions/gaeste` prüft den Code und gibt einen einmaligen
+  Anmelde-Schlüssel zurück (ohne Mail); dahinter steht ein Konto pro Gemeinde mit Platzhalter-Adresse `…@gaeste.juki-planer.invalid`.
+- Was ein Gast sieht und darf, regeln die Rechte-Regeln über `privat.meine_gemeinde()`. **Gesperrt** = sieht sofort nichts mehr.
+- **Neuer Code** (nur Leitung): altes Konto wird gelöscht, wer mit dem alten Code angemeldet war, sieht nichts mehr.
+  Übernommene Aufgaben, Kommentare und Dateien hängen an der Gemeinde und bleiben.
+- Gemeinden anlegen: Leitung oder wer eine Veranstaltung leitet. Codes sehen danach nur die Leitung (Mitglieder → Gemeinden).
 
 ## Mails an Ansprechpersonen (Etappe 7b)
 
