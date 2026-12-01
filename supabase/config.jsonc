@@ -458,7 +458,8 @@
   // mit dem geheimen Schlüssel). Darum dort keine automatische Prüfung vorab.
   "functions": {
     "leute": { "verify_jwt": true },
-    "erinnerungen": { "verify_jwt": false }
+    "erinnerungen": { "verify_jwt": false },
+    "mails": { "verify_jwt": true }
   },
 
   "edge_runtime": {

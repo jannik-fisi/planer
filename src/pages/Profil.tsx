@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Kopf } from '../components/Layout'
 import { ErinnerungenProfil } from '../components/Erinnerungen'
 import { ausschalten } from '../lib/push'
+import { mailSchicken } from '../lib/mails'
 import { Avatar, useMeldung } from '../components/Bausteine'
 import { rollenText, useAnmeldung } from '../lib/anmeldung'
 
@@ -32,6 +33,30 @@ export function Profil() {
         </p>
 
         <ErinnerungenProfil meldung={zeigeMeldung} />
+
+        {ich.istLeitung && (
+          <>
+            <h3>Mailversand</h3>
+            <div className="card note">
+              <p style={{ margin: 0 }}>
+                Ansprechpersonen von außen bekommen Mails aus dem JuKi-Postfach (Technik angenommen, geplant, abgelehnt,
+                Rückfragen, Leih-Protokoll). Hier kannst du prüfen, ob der Versand klappt.
+              </p>
+              <button
+                className="btn ghost wide"
+                disabled={laeuft}
+                onClick={async () => {
+                  setLaeuft(true)
+                  const m = await mailSchicken({ aktion: 'test' })
+                  setLaeuft(false)
+                  zeigeMeldung(m.ok ? m.meldung : m.fehler)
+                }}
+              >
+                Probe-Mail an mich schicken
+              </button>
+            </div>
+          </>
+        )}
 
         <h3>Anmeldung</h3>
         <div className="card note">

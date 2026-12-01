@@ -1,4 +1,4 @@
-// Ende-zu-Ende-Test: Login per Code und Leute verwalten
+// Ende-zu-Ende-Test: Login per Code, Leute verwalten, Erinnerungen und Mails an Ansprechpersonen
 //
 // Läuft im Ablauf „Datenbank“ bei jedem Pull Request gegen ein komplettes lokales Supabase
 // (Datenbank, Anmeldung, Server-Funktionen und Mailpit als Test-Postfach).
@@ -264,6 +264,76 @@ const mitToken = await erinnerungen({ 'x-juki-job': tok.data?.wert ?? '' }, { ak
 pruefe(mitToken.status === 200, 'Der Zeitplan der Datenbank darf den Lauf starten (eigener Ausweis)', JSON.stringify(mitToken.body))
 const falschToken = await erinnerungen({ 'x-juki-job': 'falsch' }, { aktion: 'taeglich' })
 pruefe(falschToken.status === 401, 'Mit falschem Ausweis geht es nicht', `Status ${falschToken.status}`)
+
+console.log('— Mails an Ansprechpersonen (Server-Funktion „mails“)')
+async function mailsAufruf(sitzung, body) {
+  const r = await fetch(`${API}/functions/v1/mails`, {
+    method: 'POST',
+    headers: { apikey: OEFFENTLICH, 'Content-Type': 'application/json', ...(sitzung ? { Authorization: `Bearer ${sitzung.access_token}` } : {}) },
+    body: JSON.stringify(body),
+  })
+  return { status: r.status, body: await r.json().catch(() => ({})) }
+}
+async function mailDetail(id) {
+  return await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json()
+}
+const KONTAKT = 'kontakt@e2e.invalid'
+const probeMail = await mailsAufruf(leitung.sitzung, { aktion: 'test' })
+const probeKam = probeMail.status === 200 ? await warteAufMail(LEITUNG, 'Probe-Mail', 0) : null
+pruefe(!!probeKam, 'Leitung schickt sich eine Probe-Mail (Mailversand funktioniert)', JSON.stringify(probeMail.body))
+const ohneAnmeldung = await mailsAufruf(null, { aktion: 'test' })
+pruefe(ohneAnmeldung.status === 401, 'Ohne Anmeldung verschickt die Funktion nichts', `Status ${ohneAnmeldung.status}`)
+const lenaMail = await mailsAufruf(lena.sitzung, { aktion: 'test' })
+pruefe([401, 403].includes(lenaMail.status), 'Entfernte Personen können keine Mails verschicken', `Status ${lenaMail.status}`)
+
+// Anfrage von außen mit Ansprechperson; die E2E-Leitung ist auch Technik
+await admin.from('personen').update({ ist_technik: true }).eq('id', leitungPerson.data.id)
+const bald = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(Date.now() + 10 * 864e5))
+const anf = await admin.from('veranstaltungen').insert({ titel: 'E2E Gemeindefest', datum: bald, art: 'anfrage', sichtbarkeit: 'technik', leitung_id: leitungPerson.data.id, erstellt_von: leitungPerson.data.id }).select('id').single()
+const anfId = anf.data?.id
+await admin.from('ansprechpersonen').insert({ veranstaltung_id: anfId, name: 'Frau Test', email: KONTAKT })
+await admin.from('technik_anfragen').insert({ veranstaltung_id: anfId, beschreibung: 'Ton für eine Band' })
+pruefe(!anf.error, 'Anfrage von außen mit Ansprechperson angelegt', anf.error?.message)
+
+const annehmen = await leitung.c.from('technik_anfragen').update({ status: 'angenommen', zustaendig_id: leitungPerson.data.id }).eq('veranstaltung_id', anfId)
+const st1 = await mailsAufruf(leitung.sitzung, { aktion: 'status', veranstaltung_id: anfId })
+const annahmeMail = await warteAufMail(KONTAKT, 'angenommen', 0)
+pruefe(!annehmen.error && st1.status === 200 && st1.body.gesendet === true && !!annahmeMail, 'Angenommen → Ansprechperson bekommt automatisch eine Mail', JSON.stringify(st1.body))
+if (annahmeMail) {
+  const t = await mailText(annahmeMail.ID)
+  pruefe(t.includes('Hallo Frau Test') && t.includes('E2E Leitung') && t.includes('E2E Gemeindefest'), 'Die Mail nennt Anrede, Veranstaltung und wer sich kümmert', t.slice(0, 300))
+}
+const st2 = await mailsAufruf(leitung.sitzung, { aktion: 'status', veranstaltung_id: anfId })
+pruefe(st2.status === 200 && st2.body.gesendet === false && (await zaehle(KONTAKT, 'angenommen')) === 1, 'Dieselbe Mail geht nicht doppelt raus', JSON.stringify(st2.body))
+
+const rf = await mailsAufruf(leitung.sitzung, { aktion: 'rueckfrage', veranstaltung_id: anfId, text: 'Wie viele Mikros braucht ihr?' })
+const rfMail = await warteAufMail(KONTAKT, 'Rückfrage', 0)
+pruefe(rf.status === 200 && !!rfMail, 'Rückfrage per Mail geht an die Ansprechperson', JSON.stringify(rf.body))
+if (rfMail) {
+  const det = await mailDetail(rfMail.ID)
+  pruefe((det.ReplyTo ?? []).some((x) => x.Address === LEITUNG), 'Antworten auf die Rückfrage gehen an den Techniker (Antwort-an)', JSON.stringify(det.ReplyTo))
+}
+const leer = await mailsAufruf(leitung.sitzung, { aktion: 'rueckfrage', veranstaltung_id: anfId, text: '  ' })
+pruefe(leer.status === 400, 'Leere Rückfrage wird abgelehnt', `Status ${leer.status}`)
+
+const prot = await admin.from('leih_protokolle').insert({ veranstaltung_id: anfId, art: 'ausgabe', name: 'Frau Test', unterschrift_pfad: 'protokolle/e2e.png', teile_text: '2× Funkmikro', erstellt_von: leitungPerson.data.id }).select('id').single()
+const pm = await mailsAufruf(leitung.sitzung, { aktion: 'protokoll', protokoll_id: prot.data?.id })
+const pmMail = await warteAufMail(KONTAKT, 'Leih-Protokoll', 0)
+pruefe(pm.status === 200 && !!pmMail && (await mailText(pmMail.ID)).includes('2× Funkmikro'), 'Leih-Protokoll geht per Mail an die Ansprechperson', JSON.stringify(pm.body))
+const pm2 = await mailsAufruf(leitung.sitzung, { aktion: 'protokoll', protokoll_id: prot.data?.id })
+pruefe(pm2.status === 200 && pm2.body.gesendet === false, 'Das Protokoll geht nur einmal raus', JSON.stringify(pm2.body))
+
+const ablehnen = await leitung.c.from('technik_anfragen').update({ status: 'abgelehnt', ablehnungsgrund: 'An dem Tag ist alles verliehen.' }).eq('veranstaltung_id', anfId)
+const st3 = await mailsAufruf(leitung.sitzung, { aktion: 'status', veranstaltung_id: anfId })
+const absage = await warteAufMail(KONTAKT, 'abgesagt', 0)
+pruefe(!ablehnen.error && st3.status === 200 && !!absage && (await mailText(absage.ID)).includes('alles verliehen'), 'Abgelehnt → Mail mit Begründung', JSON.stringify(st3.body))
+
+const verlauf = await leitung.c.from('anfrage_mails').select('art').eq('veranstaltung_id', anfId).order('erstellt_am')
+pruefe((verlauf.data ?? []).map((x) => x.art).join(',') === 'annahme,rueckfrage,protokoll,absage', 'Alle verschickten Mails stehen im Mailverlauf der Anfrage', JSON.stringify(verlauf.data))
+const erfunden = await leitung.c.from('anfrage_mails').insert({ veranstaltung_id: anfId, art: 'zusage', text: 'erfunden' })
+pruefe(!!erfunden.error, 'Aus der App lässt sich keine verschickte Mail erfinden')
+const antwort = await leitung.c.from('anfrage_mails').insert({ veranstaltung_id: anfId, art: 'antwort', text: 'Zwei Mikros reichen.' })
+pruefe(!antwort.error, 'Antwort der Ansprechperson lässt sich übernehmen', antwort.error?.message)
 
 console.log('— Abmelden')
 await leitung.c.auth.signOut({ scope: 'global' })

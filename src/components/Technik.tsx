@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar, Sheet } from './Bausteine'
 import { GeraeteTeil } from './Geraete'
+import { MailVerlauf } from './Mails'
+import { mailSchicken, mitMail } from '../lib/mails'
 import { personName } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
 import {
@@ -100,14 +102,20 @@ export function TechnikReiter({
   const technik = ich.istTechnik
   const vorbei = tageBis(v.datum) < 0
 
-  const los = async (aktion: () => PromiseLike<{ error: { code?: string; message?: string } | null }>, ok: string) => {
+  const kontaktMail = !!d.ansprechpersonen.get(v.id)?.email
+  // mail = true: Nach der Änderung bekommt die Ansprechperson automatisch eine Mail (Angenommen/Geplant/Abgelehnt)
+  const los = async (aktion: () => PromiseLike<{ error: { code?: string; message?: string } | null }>, ok: string, mail = false) => {
     setLaeuft(true)
     setFehler('')
     const { error } = await aktion()
+    if (error) {
+      setLaeuft(false)
+      return setFehler(fehlerText(error))
+    }
+    const m = mail && kontaktMail ? await mailSchicken({ aktion: 'status', veranstaltung_id: v.id }) : null
     setLaeuft(false)
-    if (error) return setFehler(fehlerText(error))
     setGrund(null)
-    await geaendert(ok)
+    await geaendert(mitMail(ok, m))
   }
   const anfrage = (werte: Record<string, unknown>) => supabase.from('technik_anfragen').update(werte).eq('veranstaltung_id', v.id)
 
@@ -250,6 +258,7 @@ export function TechnikReiter({
         {info && <p className="meta hinweis-text">{info}</p>}
         {/* Die Leitung sieht und plant die Geräte auch ohne Technik-Rolle */}
         {ich.istLeitung && (t.status === 'angenommen' || t.status === 'geplant') && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
+        {ich.istLeitung && <MailVerlauf v={v} d={d} ich={ich} meldung={geaendert} />}
       </>
     )
   }
@@ -260,7 +269,7 @@ export function TechnikReiter({
       {t.status === 'angefragt' && grund === null && (
         <>
           <div className="act2">
-            <button className="btn" disabled={laeuft} onClick={() => void los(() => anfrage({ status: 'angenommen', zustaendig_id: ich.id }), `Angenommen. Du kümmerst dich und klärst die Details mit ${vonText(d, t, ich)}.`)}>
+            <button className="btn" disabled={laeuft} onClick={() => void los(() => anfrage({ status: 'angenommen', zustaendig_id: ich.id }), `Angenommen. Du kümmerst dich und klärst die Details mit ${vonText(d, t, ich)}.`, true)}>
               Annehmen
             </button>
             <button className="btn no" disabled={laeuft} onClick={() => setGrund('')}>
@@ -276,7 +285,7 @@ export function TechnikReiter({
           onSubmit={(e) => {
             e.preventDefault()
             if (!grund.trim()) return setFehler('Bitte eine kurze Begründung angeben.')
-            void los(() => anfrage({ status: 'abgelehnt', ablehnungsgrund: grund.trim(), zustaendig_id: ich.id }), 'Abgelehnt. Die Begründung steht in der Anfrage.')
+            void los(() => anfrage({ status: 'abgelehnt', ablehnungsgrund: grund.trim(), zustaendig_id: ich.id }), 'Abgelehnt. Die Begründung steht in der Anfrage.', true)
           }}
         >
           <label>
@@ -298,7 +307,7 @@ export function TechnikReiter({
       {(t.status === 'angenommen' || t.status === 'geplant') && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
       {t.status === 'angenommen' && (
         <>
-          <button className="btn wide" disabled={laeuft || !vorOrt.length} onClick={() => void los(() => anfrage({ status: 'geplant' }), 'Geplant. Alle Beteiligten sehen: Die Technik steht.')}>
+          <button className="btn wide" disabled={laeuft || !vorOrt.length} onClick={() => void los(() => anfrage({ status: 'geplant' }), 'Geplant. Alle Beteiligten sehen: Die Technik steht.', true)}>
             Als geplant markieren
           </button>
           {!vorOrt.length && <p className="meta hinweis-text">Geht erst, wenn mindestens ein Techniker vor Ort eingetragen ist.</p>}
@@ -320,6 +329,7 @@ export function TechnikReiter({
         </button>
       )}
       {fehler && grund === null && <p className="fehler" role="alert">{fehler}</p>}
+      <MailVerlauf v={v} d={d} ich={ich} meldung={geaendert} />
     </>
   )
 }
