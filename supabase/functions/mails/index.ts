@@ -276,15 +276,17 @@ async function protokoll({ admin, ich }: Kontext, b: Record<string, unknown>) {
   const kurz = `${was}: ${p.teile_text}`
 
   // Liste der Teile mit Zustand – damit die Ansprechperson einen Nachweis hat, was zurückgegeben wurde
-  const { data: res } = await admin
+  const { data: res, error: resFehler } = await admin
     .from('reservierungen')
     .select('anzahl, raus, zurueck, beschaedigt, teile(name)')
     .eq('veranstaltung_id', v.id)
+  if (resFehler) console.error('mails: Teile-Liste nicht lesbar', resFehler.message)
   const posten = (res ?? []).map((r) => {
     const t = (Array.isArray(r.teile) ? r.teile[0] : r.teile) as { name: string } | null
     return { anzahl: r.anzahl as number, name: t?.name ?? 'Teil', zurueck: !!r.zurueck, beschaedigt: !!r.beschaedigt }
   }).sort((a, b) => a.name.localeCompare(b.name, 'de'))
-  const beschaedigt = posten.filter((x) => x.beschaedigt)
+  // Ohne Liste (z. B. Planung inzwischen geändert) zählt, was beim Unterschreiben im Protokoll stand
+  const beschaedigt = posten.length ? posten.filter((x) => x.beschaedigt) : p.teile_text.match(/beschädigt/g) ?? []
   const liste = posten.length
     ? posten
         .map((x) =>

@@ -326,10 +326,12 @@ pruefe(pm2.status === 200 && pm2.body.gesendet === false, 'Das Protokoll geht nu
 // Rückgabe: Die Mail listet jedes Teil mit Zustand (Nachweis für die Ansprechperson)
 const teileE2e = await admin.from('teile').insert([{ name: 'E2E Funkmikro', kategorie: 'Ton', anzahl: 4 }, { name: 'E2E Box', kategorie: 'Ton', anzahl: 2 }]).select('id, name')
 const tid = (n) => teileE2e.data?.find((x) => x.name === n)?.id
-await admin.from('reservierungen').insert([
-  { veranstaltung_id: anfId, teil_id: tid('E2E Funkmikro'), anzahl: 2, raus: true, zurueck: true },
+// (alle Zeilen mit denselben Feldern, sonst setzt die Schnittstelle fehlende auf leer)
+const resE2e = await admin.from('reservierungen').insert([
+  { veranstaltung_id: anfId, teil_id: tid('E2E Funkmikro'), anzahl: 2, raus: true, zurueck: true, beschaedigt: false },
   { veranstaltung_id: anfId, teil_id: tid('E2E Box'), anzahl: 2, raus: true, zurueck: true, beschaedigt: true },
 ])
+pruefe(!teileE2e.error && !resE2e.error, 'Teile verplant und zurückgegeben (eins beschädigt)', teileE2e.error?.message ?? resE2e.error?.message)
 const rprot = await admin.from('leih_protokolle').insert({ veranstaltung_id: anfId, art: 'rueckgabe', name: 'Frau Test', unterschrift_pfad: 'protokolle/e2e2.png', teile_text: '2× E2E Funkmikro, 2× E2E Box (1× beschädigt zurück)', erstellt_von: leitungPerson.data.id }).select('id').single()
 const rm = await mailsAufruf(leitung.sitzung, { aktion: 'protokoll', protokoll_id: rprot.data?.id })
 const rmMail = await warteAufMail(KONTAKT, 'Rückgabe bestätigt', 0)
