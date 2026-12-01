@@ -32,6 +32,8 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `functions/erinnerungen/` | Server-Funktion: Schlüssel für die App, „Erinnerung testen“, täglicher Lauf (Erinnerungen, Überfällig, kein Techniker, Aufräumen) |
 | `migrations/…_erinnerung_nachmittags.sql` | Zweite Erinnerung nachmittags (heute/morgen fällig); Zeitplan in der Datenbank (pg_cron + pg_net, morgens ~7 Uhr, nachmittags ~16 Uhr) mit eigenem Ausweis `job_token` |
 | `functions/leute/` | Server-Funktion: einladen, erneut senden, zurückziehen, entfernen |
+| `functions/mails/` | Server-Funktion: Mails an Ansprechpersonen von außen (Angenommen/Geplant/Abgelehnt, Rückfrage mit Antwort-an, Leih-Protokoll), Probe-Mail für die Leitung |
+| `migrations/…_mails.sql` | Mailverlauf: aus der App nur „Antwort übernehmen“ (und wieder entfernen); verschickte Mails trägt nur der Server ein |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
 ## Wer darf was? (Kurzfassung der Rechte-Regeln)
@@ -100,6 +102,19 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 3. In der App mit dieser Adresse anmelden. Alle weiteren Leute lädt die Leitung danach in der App ein.
 
 Die eigene Adresse steht dabei nur in der Datenbank, nie im Repository.
+
+## Mails an Ansprechpersonen (Etappe 7b)
+
+- Die Server-Funktion `functions/mails` verschickt über das JuKi-Postfach bei web.de (smtp.web.de, Port 465, verschlüsselt).
+  Server-Funktionen dürfen nicht über Port 587 senden, 465 geht.
+- **Einmalig im Supabase-Dashboard eintragen** (Edge Functions → Secrets → „Add new secret“), nie im Chat oder Code:
+  - `SMTP_USER` = die web.de-Adresse der JuKi (ist zugleich Absender)
+  - `SMTP_PASS` = das anwendungsspezifische Passwort „JuKi Planer“ von web.de (dasselbe wie unter Authentication → SMTP)
+- Prüfen: In der App unter **Profil → Mailversand → „Probe-Mail an mich schicken“** (nur Leitung).
+- Wann geht eine Mail raus? Bei Angenommen, Geplant und Abgelehnt (nicht doppelt, wenn sich nichts geändert hat), bei
+  „Rückfrage senden“ (Antwort-an = Adresse des Technikers) und nach jeder Unterschrift im Leih-Protokoll (einmal je Ausgabe/Rückgabe).
+  Nur wenn bei der Ansprechperson eine E-Mail-Adresse eingetragen ist. **Erinnerungen gehen nie per Mail** (Owner, 1.12.).
+- Im Ende-zu-Ende-Test gehen diese Mails ins Test-Postfach (Mailpit), eingestellt über `SMTP_HOST`/`SMTP_PORT`/`SMTP_SICHER`.
 
 ## Testdaten
 `seed.sql` wird nach dem Merge zusammen mit den Änderungen in **juki-test** eingespielt (`--include-seed`).

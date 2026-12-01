@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import { Foto } from './Bestand'
 import { personName } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
+import { mailSchicken, mitMail } from '../lib/mails'
 import {
   KATEGORIEN,
   datumKurz,
@@ -514,12 +515,19 @@ function ProtokollSheet({
       setLaeuft(false)
       return setFehler('Die Unterschrift konnte nicht hochgeladen werden. Bitte nochmal versuchen.')
     }
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('leih_protokolle')
       .insert({ veranstaltung_id: v.id, art, name: name.trim(), unterschrift_pfad: pfad, teile_text: teileText })
+      .select('id')
+      .single()
+    if (error || !data) {
+      setLaeuft(false)
+      return setFehler(fehlerText(error))
+    }
+    // Das Protokoll geht automatisch per Mail an die Ansprechperson (falls eine Adresse eingetragen ist)
+    const m = d.ansprechpersonen.get(v.id)?.email ? await mailSchicken({ aktion: 'protokoll', protokoll_id: data.id }) : null
     setLaeuft(false)
-    if (error) return setFehler(fehlerText(error))
-    await fertig(`${art === 'ausgabe' ? 'Ausgabe' : 'Rückgabe'} unterschrieben und gespeichert.`)
+    await fertig(mitMail(`${art === 'ausgabe' ? 'Ausgabe' : 'Rückgabe'} unterschrieben und gespeichert.`, m))
   }
 
   const titel = art === 'rueckgabe' ? 'Rückgabe unterschreiben' : 'Ausgabe unterschreiben'

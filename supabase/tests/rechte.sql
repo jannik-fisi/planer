@@ -336,9 +336,28 @@ select test.erlaubt($$insert into public.defekte (teil_id, beschreibung) values 
 select test.verboten($$insert into public.reservierungen (veranstaltung_id, teil_id, anzahl)
     values ('e3000000-0000-4000-8000-000000000007', 'e5000000-0000-4000-8000-000000000001', 1)$$,
   'Defekte Stücke zählen nicht als verfügbar');
-select test.erlaubt($$insert into public.anfrage_mails (veranstaltung_id, art, text)
+select test.verboten($$insert into public.anfrage_mails (veranstaltung_id, art, text)
     values ('e3000000-0000-4000-8000-000000000004', 'rueckfrage', 'Mikros oder nur Boxen?')$$,
-  'Technik hält eine Rückfrage im Mailverlauf fest');
+  'Verschickte Mails trägt nur der Server in den Verlauf ein (keine erfundene „Rückfrage“)');
+select test.verboten($$insert into public.anfrage_mails (veranstaltung_id, art, text)
+    values ('e3000000-0000-4000-8000-000000000004', 'zusage', 'Alles klar')$$,
+  'Auch keine erfundene „Zusage“');
+select test.erlaubt($$insert into public.anfrage_mails (veranstaltung_id, art, text)
+    values ('e3000000-0000-4000-8000-000000000004', 'antwort', 'Nur Boxen, danke!')$$,
+  'Technik übernimmt die Antwort der Ansprechperson in den Mailverlauf');
+select test.erlaubt($$delete from public.anfrage_mails where art = 'antwort'
+    and veranstaltung_id = 'e3000000-0000-4000-8000-000000000004'$$, 'Technik entfernt eine falsch übernommene Antwort');
+reset role;
+select test.pruefe(not exists (select 1 from public.anfrage_mails where art = 'antwort'
+                   and veranstaltung_id = 'e3000000-0000-4000-8000-000000000004'),
+  'Eigene übernommene Antwort ist wieder weg');
+-- Was der Server verschickt hat, bleibt im Verlauf
+insert into public.anfrage_mails (veranstaltung_id, art, text)
+  values ('e3000000-0000-4000-8000-000000000004', 'zusage', 'Die Technik ist geplant.');
+select test.als('Tim');
+select test.verboten($$delete from public.anfrage_mails where veranstaltung_id = 'e3000000-0000-4000-8000-000000000004'$$,
+  'Verschickte Mails bleiben im Verlauf (lassen sich nicht löschen)');
+reset role;
 reset role;
 
 -- Anfragende sehen nur Status und wer vor Ort ist, keine Geräte und keine Mails
