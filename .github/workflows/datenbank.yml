@@ -151,10 +151,5 @@ jobs:
           node-version: 22
       - name: Anmelde-Einstellungen und Mail-Vorlagen eintragen
         env:
-          # Adresse ergibt sich aus dem Konto bzw. der Organisation, der das Repository gehört
-          # (jannik-fisi → jannik-fisi.github.io, nach dem Umzug juki-paulus → juki-paulus.github.io)
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          export APP_URL="https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/planer/"
-          echo "App-Adresse: $APP_URL"
-          node scripts/auth-einstellungen.mjs
+          APP_URL: https://jannik-fisi.github.io/planer/
+        run: node scripts/auth-einstellungen.mjs
