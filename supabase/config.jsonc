@@ -461,7 +461,9 @@
     "erinnerungen": { "verify_jwt": false },
     "mails": { "verify_jwt": true },
     // Anmelden mit Gemeinde-Code geht ohne vorherige Anmeldung; die anderen Aktionen prüfen selbst
-    "gaeste": { "verify_jwt": false }
+    "gaeste": { "verify_jwt": false },
+    // Kalender-Datei aus den Angaben in der Adresse – liest keine Daten, speichert nichts
+    "kalender": { "verify_jwt": false }
   },
 
   "edge_runtime": {

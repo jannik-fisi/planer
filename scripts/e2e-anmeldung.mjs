@@ -417,6 +417,20 @@ if (g2.c) {
   pruefe((nichts.data ?? []).length === 0, 'Gesperrte Gemeinde sieht sofort nichts mehr')
 }
 
+console.log('— Kalender-Datei')
+{
+  // Ohne Anmeldung und ohne Schlüssel abrufbar (wie ein Link auf dem Handy)
+  const q = new URLSearchParams({ t: 'Bandprobe; mit Noten', d: '2026-12-10', z: '19:00', o: 'Gemeindehaus', a: '1440,60', u: 'termin-e2e', l: 'veranstaltungen/x', h: 'https://boese.example' })
+  const r = await fetch(`${API}/functions/v1/kalender?${q}`)
+  const ics = await r.text()
+  pruefe(r.status === 200 && (r.headers.get('content-type') ?? '').startsWith('text/calendar'), 'Kalender-Datei kommt ohne Anmeldung als text/calendar', `${r.status} ${r.headers.get('content-type')} ${ics.slice(0, 200)}`)
+  pruefe(ics.includes('DTSTART;TZID=Europe/Berlin:20261210T190000') && ics.includes('SUMMARY:Bandprobe\\; mit Noten') && (ics.match(/BEGIN:VALARM/g) ?? []).length === 2,
+    'Kalender-Datei: Uhrzeit mit Zeitzone, Titel, zwei Erinnerungen', ics)
+  pruefe(!ics.includes('boese.example') && ics.includes('https://jannik-fisi.github.io/planer/veranstaltungen/x'), 'Link im Eintrag zeigt nur auf die JuKi-App', ics)
+  const kaputt = await fetch(`${API}/functions/v1/kalender?t=x&d=morgen`)
+  pruefe(kaputt.status === 400, 'Unvollständiger Kalender-Link wird abgelehnt', `Status ${kaputt.status}`)
+}
+
 console.log('— Abmelden')
 await leitung.c.auth.signOut({ scope: 'global' })
 const danach = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Y', email: 'y@e2e.invalid' })

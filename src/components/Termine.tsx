@@ -3,6 +3,7 @@
 // („Ich bin dabei“), Gäste für ihre Gemeinde. Eingetragene werden am Vortag und am Morgen erinnert.
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import { Avatar, Sheet } from './Bausteine'
+import { useKalender, type KalenderEintrag } from './Kalender'
 import { personName, type Ergebnis } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
 import { datumKurzJahr, fehlerText, heute, plusTage, tageBis, tagUndMonat, type Daten, type Termin, type Veranstaltung } from '../lib/daten'
@@ -15,6 +16,20 @@ export const dabeiNamen = (d: Daten, t: Termin) => [
   ...t.personen.map((p) => personName(d, p)),
   ...t.gemeinden.map((g) => d.gemeinden.get(g) ?? 'Gemeinde'),
 ]
+
+/** Termin als Eintrag für den Handy-Kalender */
+const terminEintrag = (t: Termin, d: Daten): KalenderEintrag => {
+  const v = d.veranstaltungen.find((x) => x.id === t.veranstaltungId)
+  return {
+    uid: `termin-${t.id}`,
+    titel: v ? `${t.titel} · ${v.titel}` : t.titel,
+    datum: t.datum,
+    von: t.uhrzeit,
+    ort: t.ort,
+    text: t.notiz,
+    pfad: `veranstaltungen/${t.veranstaltungId}`,
+  }
+}
 
 const VORSCHLAEGE = ['Planungstreffen', 'Probe', 'Bandprobe', 'Generalprobe', 'Technik-Check']
 
@@ -39,6 +54,7 @@ function TerminZeile({
   const namen = dabeiNamen(d, t)
   const ids = [...t.personen.map((p) => ({ id: p, name: personName(d, p) })), ...t.gemeinden.map((g) => ({ id: g, name: d.gemeinden.get(g) ?? 'G' }))]
   const bald = tageBis(t.datum)
+  const kal = useKalender(bald >= 0 ? terminEintrag(t, d) : null, true)
   const inhalt = (
     <>
       <span className="t">{t.titel}</span>
@@ -67,6 +83,7 @@ function TerminZeile({
     </>
   )
   return (
+    <>
     <div className={`row termin${bald < 0 ? ' done' : ''}`}>
       <span className="datum-box klein" aria-hidden="true">
         <b>{tm.tag}</b>
@@ -79,12 +96,17 @@ function TerminZeile({
       ) : (
         <div className="grow">{inhalt}</div>
       )}
-      {knopf && (
-        <button className={`btn sm${dabei ? ' ghost' : ''}`} aria-pressed={dabei} onClick={knopf.umschalten}>
-          {dabei ? knopf.aus : knopf.text}
-        </button>
-      )}
+      <span className="termin-knoepfe">
+        {knopf && (
+          <button className={`btn sm${dabei ? ' ghost' : ''}`} aria-pressed={dabei} onClick={knopf.umschalten}>
+            {dabei ? knopf.aus : knopf.text}
+          </button>
+        )}
+        {kal.knopf}
+      </span>
     </div>
+    {kal.feld && <div className="termin-kal">{kal.feld}</div>}
+    </>
   )
 }
 

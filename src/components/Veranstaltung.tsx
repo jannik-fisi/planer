@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Avatar, Sheet } from './Bausteine'
+import { KalenderKnopf } from './Kalender'
 import { Icon } from './Icon'
 import { supabase } from '../lib/supabase'
 import {
@@ -252,6 +253,17 @@ export function AufgabeSheet({
         {v.titel} · {datumKurz(v.datum)}
       </p>
       {aufgabe.beschreibung && <p style={{ whiteSpace: 'pre-wrap' }}>{aufgabe.beschreibung}</p>}
+      {!aufgabe.erledigtAm && (
+        <KalenderKnopf
+          eintrag={{
+            uid: `aufgabe-${aufgabe.id}`,
+            titel: `Deadline: ${aufgabe.titel}`,
+            datum: aufgabe.faelligAm,
+            text: `Für „${v.titel}“ am ${datumKurz(v.datum)}${aufgabe.beschreibung ? `\n\n${aufgabe.beschreibung}` : ''}`,
+            pfad: `veranstaltungen/${v.id}`,
+          }}
+        />
+      )}
 
       {verwalten ? (
         <div className="two" style={{ marginTop: 8 }}>

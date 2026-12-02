@@ -9,6 +9,7 @@ import { Sitzung } from '../components/Sitzung'
 import { AnfrageKarte, KontaktSheet, TechnikReiter } from '../components/Technik'
 import { GaesteKarte } from '../components/Gaeste'
 import { TermineKarte } from '../components/Termine'
+import { KalenderKnopf, veranstaltungEintrag } from '../components/Kalender'
 import { useAnmeldung } from '../lib/anmeldung'
 import { supabase } from '../lib/supabase'
 import {
@@ -218,6 +219,7 @@ function OrtUndZeitplan({ v, d, darf, bearbeiten, konzept }: { v: Veranstaltung;
         )}
       </div>
       <KonzeptZeile v={v} d={d} oeffnen={konzept} />
+      {v.datum >= heute() && <KalenderKnopf eintrag={veranstaltungEintrag(v, punkte)} />}
     </div>
   )
 }
