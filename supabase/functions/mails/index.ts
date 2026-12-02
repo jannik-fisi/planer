@@ -273,16 +273,42 @@ async function protokoll({ admin, ich }: Kontext, b: Record<string, unknown>) {
   if (!anhang) console.error('mails: Unterschrift nicht gefunden', bild.error)
 
   const was = p.art === 'ausgabe' ? 'Ausgabe' : 'Rückgabe'
-  const bestaetigt = p.art === 'ausgabe' ? 'vollständig übernommen' : 'vollständig zurückgegeben'
   const kurz = `${was}: ${p.teile_text}`
+
+  // Liste der Teile mit Zustand – damit die Ansprechperson einen Nachweis hat, was zurückgegeben wurde
+  const { data: res, error: resFehler } = await admin
+    .from('reservierungen')
+    .select('anzahl, raus, zurueck, beschaedigt, teile(name)')
+    .eq('veranstaltung_id', v.id)
+  if (resFehler) console.error('mails: Teile-Liste nicht lesbar', resFehler.message)
+  const posten = (res ?? []).map((r) => {
+    const t = (Array.isArray(r.teile) ? r.teile[0] : r.teile) as { name: string } | null
+    return { anzahl: r.anzahl as number, name: t?.name ?? 'Teil', zurueck: !!r.zurueck, beschaedigt: !!r.beschaedigt }
+  }).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  // Ohne Liste (z. B. Planung inzwischen geändert) zählt, was beim Unterschreiben im Protokoll stand
+  const beschaedigt = posten.length ? posten.filter((x) => x.beschaedigt) : p.teile_text.match(/beschädigt/g) ?? []
+  const liste = posten.length
+    ? posten
+        .map((x) =>
+          `• ${x.anzahl}× ${einzeilig(x.name)}` +
+          (p.art === 'rueckgabe' ? (x.beschaedigt ? ' – zurück, 1× beschädigt' : ' – vollständig zurück') : ''),
+        )
+        .join('\n')
+    : `Teile: ${p.teile_text}`
+  const ergebnis =
+    p.art === 'ausgabe'
+      ? 'hat unterschrieben, dass die Teile vollständig übernommen wurden.'
+      : beschaedigt.length
+        ? `hat unterschrieben, dass alle Teile zurückgegeben wurden. ${beschaedigt.length === 1 ? 'Ein Teil kam' : `${beschaedigt.length} Teile kamen`} beschädigt zurück (siehe Liste). Die JuKi-Technik meldet sich dazu bei euch.`
+        : 'hat unterschrieben, dass alle Teile vollständig und unbeschädigt zurückgegeben wurden. Damit ist die Leihe abgeschlossen. Danke!'
   await senden({
     an: kontakt.email,
-    betreff: `Leih-Protokoll (${was}): ${v.titel}`,
+    betreff: p.art === 'ausgabe' ? `Leih-Protokoll (Ausgabe): ${v.titel}` : `Rückgabe bestätigt: ${v.titel}`,
     text:
       `${anrede(kontakt.name)}hier das Leih-Protokoll zur ${was} der Technik für „${v.titel}“ am ${datumLang(v.datum)}.\n\n` +
-      `Teile: ${p.teile_text}\n\n` +
-      `${einzeilig(p.name)} hat am ${uhrzeit(p.erstellt_am)} Uhr unterschrieben, dass die Teile ${bestaetigt} wurden.` +
-      `${anhang ? ' Die Unterschrift hängt als Bild an.' : ''}\n\nViele Grüße\nJuKi-Technik`,
+      `${liste}\n\n` +
+      `${einzeilig(p.name)} ${ergebnis} Unterschrieben am ${uhrzeit(p.erstellt_am)} Uhr.` +
+      `${anhang ? ' Die Unterschrift hängt als Bild an.' : ''}\n\nBitte diese Mail als Nachweis aufbewahren.\n\nViele Grüße\nJuKi-Technik`,
     anhang,
   })
   await vermerken(admin, v.id, 'protokoll', kurz, ich.id)

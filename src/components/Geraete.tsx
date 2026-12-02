@@ -85,7 +85,11 @@ export function GeraeteTeil({
     .filter((x) => x.teil)
     .sort((a, b) => KATEGORIEN.indexOf(a.teil.kategorie) - KATEGORIEN.indexOf(b.teil.kategorie) || a.teil.name.localeCompare(b.teil.name))
   const stueck = meine.reduce((n, x) => n + x.r.anzahl, 0)
-  const teileText = meine.map((x) => `${x.r.anzahl}× ${x.teil.name}`).join(', ')
+  // Bei der Rückgabe steht dabei, was beschädigt zurückkam – das Protokoll ist der Nachweis für beide Seiten
+  const teileText = meine
+    .map((x) => `${x.r.anzahl}× ${x.teil.name}${unterschreiben === 'rueckgabe' && x.r.beschaedigt ? ' (1× beschädigt zurück)' : ''}`)
+    .join(', ')
+  const beschaedigt = meine.filter((x) => x.r.beschaedigt).length
 
   const nachher = async (error: DbFehler, ok: string) => {
     await laden()
@@ -282,6 +286,7 @@ export function GeraeteTeil({
         v={v}
         d={d}
         teileText={teileText}
+        beschaedigt={beschaedigt}
         schliessen={() => setUnterschreiben(null)}
         fertig={async (text) => {
           setUnterschreiben(null)
@@ -417,6 +422,7 @@ function ProtokollSheet({
   v,
   d,
   teileText,
+  beschaedigt,
   schliessen,
   fertig,
 }: {
@@ -424,6 +430,7 @@ function ProtokollSheet({
   v: Veranstaltung
   d: Daten
   teileText: string
+  beschaedigt: number
   schliessen: () => void
   fertig: (text: string) => Promise<void>
 }) {
@@ -432,6 +439,7 @@ function ProtokollSheet({
   const [laeuft, setLaeuft] = useState(false)
   const [gezeichnet, setGezeichnet] = useState(false)
   const flaeche = useRef<HTMLCanvasElement>(null)
+  const kontakt = d.ansprechpersonen.get(v.id)
 
   const leeren = () => {
     const c = flaeche.current
@@ -546,7 +554,16 @@ function ProtokollSheet({
           {!gezeichnet && <span>Hier mit dem Finger unterschreiben</span>}
         </div>
         <p className="meta" style={{ margin: 0 }}>
-          Mit der Unterschrift wird bestätigt, dass die Teile vollständig {art === 'rueckgabe' ? 'zurückgegeben' : 'übernommen'} wurden.
+          {art === 'rueckgabe'
+            ? beschaedigt
+              ? `Mit der Unterschrift wird bestätigt, dass alle Teile zurückgegeben wurden – ${beschaedigt === 1 ? 'eines davon' : `${beschaedigt} davon`} beschädigt (siehe oben).`
+              : 'Mit der Unterschrift wird bestätigt, dass alle Teile vollständig und unbeschädigt zurückgegeben wurden.'
+            : 'Mit der Unterschrift wird bestätigt, dass die Teile vollständig übernommen wurden.'}
+        </p>
+        <p className="meta" style={{ margin: 0 }}>
+          {kontakt?.email
+            ? `Als Nachweis geht das Protokoll danach per Mail an ${kontakt.name || kontakt.email} (${kontakt.email}).`
+            : 'Bei der Ansprechperson ist keine E-Mail eingetragen, darum geht keine Mail raus. Wer einen Nachweis per Mail möchte: vorher oben bei der Anfrage die Ansprechperson ergänzen.'}
         </p>
         {fehler && (
           <p className="fehler" role="alert">

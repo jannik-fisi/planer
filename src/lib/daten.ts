@@ -348,6 +348,7 @@ export type Teil = {
   istCase: boolean
   inhalt: string | null
   notiz: string | null
+  inventarnummern: string | null
   geprueftAm: string | null
 }
 export type Defekt = {
@@ -379,7 +380,7 @@ export type Bestand = {
 
 async function ladeBestand(): Promise<Bestand> {
   const [t, df, r, inv] = await Promise.all([
-    supabase.from('teile').select('id, name, kategorie, anzahl, lagerort, ist_case, inhalt, notiz, geprueft_am').order('name'),
+    supabase.from('teile').select('id, name, kategorie, anzahl, lagerort, ist_case, inhalt, notiz, inventarnummern, geprueft_am').order('name'),
     supabase.from('defekte').select('id, teil_id, beschreibung, foto_pfad, gemeldet_von, gemeldet_am, repariert_am').order('gemeldet_am', { ascending: false }),
     supabase.from('reservierungen').select('veranstaltung_id, teil_id, anzahl, gepackt, raus, zurueck, beschaedigt, veranstaltungen(datum, titel)'),
     supabase.from('inventuren').select('id, gestartet_am, inventur_pruefungen(teil_id)').is('abgeschlossen_am', null),
@@ -397,6 +398,7 @@ async function ladeBestand(): Promise<Bestand> {
       istCase: x.ist_case,
       inhalt: x.inhalt,
       notiz: x.notiz,
+      inventarnummern: x.inventarnummern,
       geprueftAm: x.geprueft_am,
     })),
     defekte: (df.data ?? []).map((x) => ({
