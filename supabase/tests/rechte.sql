@@ -984,6 +984,79 @@ select test.pruefe(test.anzahl($$select * from public.teile where inventarnummer
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Meine Geräte und Warnmail bei neuer Anmeldung
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Meine Geräte'
+-- Zwei Probe-Konten und ein Gast-Zugang einer Gemeinde (der bekommt keine Warnmail)
+insert into test.konten (name, uid) values ('Gerda', 'e0000000-0000-4000-8000-000000000030'), ('Gustav', 'e0000000-0000-4000-8000-000000000031');
+insert into auth.users (id, email, last_sign_in_at) values
+  ('e0000000-0000-4000-8000-000000000030', 'gerda@test.invalid', now()),
+  ('e0000000-0000-4000-8000-000000000031', 'gustav@test.invalid', now()),
+  ('e0000000-0000-4000-8000-000000000032', 'gemeinde-test@gaeste.juki-planer.invalid', now());
+insert into public.personen (id, name, auth_user_id) values
+  ('e1000000-0000-4000-8000-000000000030', 'T Gerda', 'e0000000-0000-4000-8000-000000000030'),
+  ('e1000000-0000-4000-8000-000000000031', 'T Gustav', 'e0000000-0000-4000-8000-000000000031');
+insert into auth.sessions (id, user_id, created_at, user_agent) values
+  ('e7000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000030', now() - interval '2 hours', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari'),
+  ('e7000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-000000000030', now() - interval '1 hour', 'Mozilla/5.0 (Linux; Android 15) Chrome/131'),
+  ('e7000000-0000-4000-8000-000000000003', 'e0000000-0000-4000-8000-000000000031', now(), 'Mozilla/5.0 (Windows NT 10.0) Firefox/133'),
+  ('e7000000-0000-4000-8000-000000000004', 'e0000000-0000-4000-8000-000000000032', now(), 'Gast-Handy');
+select test.pruefe((select count(*) from privat.anmeldungen where user_id in ('e0000000-0000-4000-8000-000000000030', 'e0000000-0000-4000-8000-000000000031')) = 3,
+  'Neue Anmeldungen werden für die Warnmail gemerkt');
+select test.pruefe(not exists (select 1 from privat.anmeldungen where sitzung_id = 'e7000000-0000-4000-8000-000000000004'),
+  'Gast-Zugänge der Gemeinden bekommen keine Warnmail');
+insert into public.push_abos (person_id, endpoint, p256dh, auth, sitzung_id) values
+  ('e1000000-0000-4000-8000-000000000030', 'https://push.example/gerda-android', repeat('p', 30), repeat('a', 20), 'e7000000-0000-4000-8000-000000000002');
+
+-- Gerda auf ihrem iPhone (Anmeldung …01)
+create function test.als_geraet(wer text, sitzung uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', (select uid from test.konten where name = wer), 'role', 'authenticated', 'session_id', sitzung)::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+select test.als_geraet('Gerda', 'e7000000-0000-4000-8000-000000000001');
+select test.pruefe((select count(*) from public.meine_geraete()) = 2, 'Meine Geräte: nur die eigenen Anmeldungen');
+select test.pruefe((select dieses from public.meine_geraete() where id = 'e7000000-0000-4000-8000-000000000001'), '„Dieses Gerät“ wird erkannt');
+select test.verboten($$select public.geraet_abmelden('e7000000-0000-4000-8000-000000000001')$$, 'Dieses Gerät meldet man nicht über die Liste ab');
+select public.geraet_abmelden('e7000000-0000-4000-8000-000000000003');
+select test.erlaubt($$select public.geraet_abmelden('e7000000-0000-4000-8000-000000000002')$$, 'Ein anderes eigenes Gerät abmelden');
+select test.verboten('select * from public.geraete_offene_meldungen()', 'Mitglieder sehen die Warnmail-Liste nicht');
+select test.verboten($$select public.geraete_nicht_ich('x')$$, 'Mitglieder können „Das war ich nicht“ nicht direkt auslösen');
+select test.verboten('select * from privat.anmeldungen', 'Mitglieder lesen die gemerkten Anmeldungen nicht');
+select test.erlaubt($$select public.push_abo_speichern('https://push.example/gerda-iphone', repeat('p', 30), repeat('a', 20), 'iPhone')$$,
+  'Erinnerungen einschalten merkt sich die Anmeldung');
+reset role;
+select test.pruefe(exists (select 1 from auth.sessions where id = 'e7000000-0000-4000-8000-000000000003'), 'Fremde Geräte kann man nicht abmelden');
+select test.pruefe(not exists (select 1 from auth.sessions where id = 'e7000000-0000-4000-8000-000000000002'), 'Abgemeldetes Gerät ist weg');
+select test.pruefe(not exists (select 1 from public.push_abos where endpoint = 'https://push.example/gerda-android'),
+  'Erinnerungen des abgemeldeten Geräts sind mit weg');
+select test.pruefe((select sitzung_id from public.push_abos where endpoint = 'https://push.example/gerda-iphone') = 'e7000000-0000-4000-8000-000000000001',
+  'Neues Push-Abo gehört zur Anmeldung');
+select test.als('niemand');
+select test.verboten('select * from public.meine_geraete()', 'Ohne Anmeldung keine Geräte-Liste');
+reset role;
+
+-- Server: Warnmail-Liste, „Das war ich nicht“
+select test.als('server');
+select test.pruefe((select count(*) from public.geraete_offene_meldungen() where user_id = 'e0000000-0000-4000-8000-000000000030') = 2
+                   and (select erste from public.geraete_offene_meldungen() where sitzung_id = 'e7000000-0000-4000-8000-000000000001'),
+  'Server sieht offene Meldungen; die allererste Anmeldung ist markiert');
+select test.pruefe((select email from public.geraete_offene_meldungen() where sitzung_id = 'e7000000-0000-4000-8000-000000000003') = 'gustav@test.invalid',
+  'Server kennt die Adresse für die Warnmail');
+select public.geraete_gemeldet('e7000000-0000-4000-8000-000000000003', 'hash-gustav');
+select test.pruefe(not exists (select 1 from public.geraete_offene_meldungen() where sitzung_id = 'e7000000-0000-4000-8000-000000000003'), 'Gemeldet = nicht nochmal');
+select test.pruefe(public.geraete_nicht_ich('falsch') is null, 'Falscher Link bewirkt nichts');
+select test.pruefe(public.geraete_nicht_ich('hash-gustav') = 'e0000000-0000-4000-8000-000000000031', '„Das war ich nicht“ mit gültigem Link');
+reset role;
+select test.pruefe(not exists (select 1 from auth.sessions where user_id = 'e0000000-0000-4000-8000-000000000031'), '… meldet alle Geräte der Person ab');
+select test.pruefe(exists (select 1 from auth.sessions where user_id = 'e0000000-0000-4000-8000-000000000030'), '… und niemanden sonst');
+select test.als('server');
+select test.pruefe(public.geraete_nicht_ich('hash-gustav') is null, 'Der Link gilt nur einmal');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

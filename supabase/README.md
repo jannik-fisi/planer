@@ -39,6 +39,8 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_termine.sql` | Termine vor der Veranstaltung (Proben, Planungstreffen) mit „Ich bin dabei“; wandern beim Verschieben mit, „Nochmal aufführen“ übernimmt sie; Erinnerung für Eingetragene |
 | `migrations/…_bestand_import.sql` | Feld `inventarnummern` an Teilen (für den Bestand-Import aus einer Tabelle; Import selbst in der App, nur Leitung) |
 | `functions/kalender` | Kalender-Datei (.ics) mit Erinnerungen aus den Angaben im Link – ohne Anmeldung, liest keine Datenbank, speichert nichts |
+| `migrations/…_meine_geraete.sql` | „Meine Geräte“ (`meine_geraete`, `geraet_abmelden`), Warnmail bei neuer Anmeldung (Auslöser an `auth.sessions` → `privat.anmeldungen`, pg_cron jede Minute → Funktion `geraete`), Push-Abos gehören zur Anmeldung |
+| `functions/geraete` | Warnmail „Neue Anmeldung“ und „Das war ich nicht“ (alle Geräte abmelden) |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
 ## Wer darf was? (Kurzfassung der Rechte-Regeln)

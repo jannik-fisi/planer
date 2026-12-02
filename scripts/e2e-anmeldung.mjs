@@ -436,5 +436,39 @@ await leitung.c.auth.signOut({ scope: 'global' })
 const danach = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Y', email: 'y@e2e.invalid' })
 pruefe(danach.status === 401, 'Nach „überall abmelden“ gilt die alte Anmeldung nicht mehr', `Status ${danach.status}`)
 
+console.log('— Meine Geräte: Warnmail bei neuer Anmeldung')
+{
+  const vorher = await zaehle(LEITUNG, 'Neue Anmeldung')
+  const zweites = await anmelden(LEITUNG) // nicht die erste Anmeldung → Warnmail
+  pruefe(!!zweites.sitzung, 'Leitung meldet sich auf einem weiteren Gerät an', zweites.fehler)
+  const geraete = await zweites.c.rpc('meine_geraete')
+  pruefe(!geraete.error && (geraete.data ?? []).filter((g) => g.dieses).length === 1, 'Meine Geräte: dieses Gerät wird erkannt', geraete.error?.message)
+  // Normalerweise ruft die Datenbank die Funktion jede Minute auf; im Test direkt (mit dem geheimen Schlüssel)
+  const lauf = await fetch(`${API}/functions/v1/geraete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: GEHEIM },
+    body: JSON.stringify({ aktion: 'neu' }),
+  })
+  const laufBody = await lauf.json().catch(() => ({}))
+  const warn = await warteAufMail(LEITUNG, 'Neue Anmeldung', vorher, 20)
+  const warnText = warn ? await mailText(warn.ID) : ''
+  pruefe(lauf.status === 200 && !!warn && /Gerät: /.test(warnText) && /nicht-ich#t=/.test(warnText),
+    'Warnmail mit Gerät, Uhrzeit und Link „Das war ich nicht“', `${lauf.status} ${JSON.stringify(laufBody)} ${warnText.slice(0, 300)}`)
+  const ohne = await fetch(`${API}/functions/v1/geraete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'neu' }) })
+  pruefe(ohne.status === 401, 'Ohne Ausweis verschickt die Funktion nichts', `Status ${ohne.status}`)
+
+  const token = warnText.match(/nicht-ich#t=([A-Za-z0-9_-]+)/)?.[1] ?? ''
+  const nichtIch = (t) =>
+    fetch(`${API}/functions/v1/geraete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'nicht_ich', token: t }) })
+  const falschNichtIch = await nichtIch('x'.repeat(43))
+  pruefe(falschNichtIch.status === 410, 'Falscher Link „Das war ich nicht“ bewirkt nichts', `Status ${falschNichtIch.status}`)
+  const ni = await nichtIch(token)
+  pruefe(ni.status === 200, '„Das war ich nicht“ mit dem Link aus der Mail', `Status ${ni.status} ${await ni.text().catch(() => '')}`)
+  const neuLaden = await zweites.c.auth.refreshSession()
+  pruefe(!!neuLaden.error || !neuLaden.data.session, '… danach ist die Anmeldung auf dem Gerät beendet', 'Sitzung lässt sich noch erneuern')
+  const nochmal = await nichtIch(token)
+  pruefe(nochmal.status === 410, 'Der Link gilt nur einmal', `Status ${nochmal.status}`)
+}
+
 console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen.` : '\nAlle Prüfungen bestanden.')
 process.exit(fehler ? 1 : 0)

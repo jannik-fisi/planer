@@ -40,6 +40,9 @@ const neu = {
 // Vorlagen lassen sich erst ändern, wenn eigener Mailversand (SMTP) eingetragen ist
 if (alt.smtp_host) {
   Object.assign(neu, {
+    // Höchstens so viele Mails pro Stunde für das ganze Projekt (Codes + Einladungen). Bei der Vorstellung melden
+    // sich viele gleichzeitig an; der Standard (30) reicht dann nicht. Pro Adresse bleibt es bei 1 Code pro Minute.
+    rate_limit_email_sent: 100,
     mailer_subjects_magic_link: 'Dein Code für den JuKi Planer: {{ .Token }}',
     mailer_templates_magic_link_content: await vorlage('code.html'),
     mailer_subjects_invite: 'Du bist zum JuKi Planer eingeladen',

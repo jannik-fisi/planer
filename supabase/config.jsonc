@@ -463,7 +463,9 @@
     // Anmelden mit Gemeinde-Code geht ohne vorherige Anmeldung; die anderen Aktionen prüfen selbst
     "gaeste": { "verify_jwt": false },
     // Kalender-Datei aus den Angaben in der Adresse – liest keine Daten, speichert nichts
-    "kalender": { "verify_jwt": false }
+    "kalender": { "verify_jwt": false },
+    // Warnmail bei neuer Anmeldung (Aufruf aus der Datenbank mit eigenem Ausweis) und „Das war ich nicht“ (Link aus der Mail)
+    "geraete": { "verify_jwt": false }
   },
 
   "edge_runtime": {

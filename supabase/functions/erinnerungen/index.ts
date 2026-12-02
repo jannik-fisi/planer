@@ -313,10 +313,16 @@ async function terminErinnerungen(
 // ---------------------------------------------------------------------------
 
 /** Die Datenbank (pg_cron) braucht die Adresse dieser Funktion – die kennt nur die Funktion selbst */
-async function adresseEintragen(admin: SupabaseClient) {
+async function adresseEintragen(admin: SupabaseClient, herkunft: string) {
   const adresse = `${URL.replace(/\/$/, '')}/functions/v1/erinnerungen`
   const { data } = await admin.from('app_schluessel').select('wert').eq('name', 'funktion_url').maybeSingle()
   if (data?.wert !== adresse) await admin.from('app_schluessel').upsert({ name: 'funktion_url', wert: adresse }, { onConflict: 'name' })
+  // Adresse der App (für Links in Mails, z. B. „Das war ich nicht“) – nur echte App-Adressen, kein Testrechner
+  if (herkunft.startsWith('https://') && ERLAUBT.includes(herkunft)) {
+    const app = `${herkunft}${APP_PFAD}`
+    const { data: a } = await admin.from('app_schluessel').select('wert').eq('name', 'app_url').maybeSingle()
+    if (a?.wert !== app) await admin.from('app_schluessel').upsert({ name: 'app_url', wert: app }, { onConflict: 'name' })
+  }
 }
 
 async function jobTokenPasst(admin: SupabaseClient, token: string): Promise<boolean> {
@@ -347,7 +353,7 @@ Deno.serve(async (req) => {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
     const keys = await vapid(admin)
     webpush.setVapidDetails(KONTAKT, keys.publicKey, keys.privateKey)
-    await adresseEintragen(admin)
+    await adresseEintragen(admin, herkunft)
 
     // Zeitplan: pg_cron (mit „x-juki-job“) oder GitHub Actions (mit dem geheimen Schlüssel, der per
     // Zugangsschlüssel in den Ablauf kommt, nie in den Code)

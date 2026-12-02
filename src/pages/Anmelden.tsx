@@ -5,6 +5,7 @@ import { istTest } from '../lib/config'
 import { Icon } from '../components/Icon'
 import { LogoMarke } from '../components/Bausteine'
 import { funktionsFehler } from '../lib/anmeldung'
+import { istIphoneImBrowser } from '../lib/geraete'
 
 const WARTEZEIT = 60 // Sekunden bis zum nächsten Code (wie in Supabase eingestellt)
 
@@ -17,6 +18,17 @@ export function Anmelden() {
   const [fehler, setFehler] = useState('')
   const [warten, setWarten] = useState(0)
   const codeFeld = useRef<HTMLInputElement>(null)
+  // iPhone im Browser: Die App auf dem Home-Bildschirm hat eine eigene Anmeldung → erst installieren
+  const [iphoneHinweis, setIphoneHinweis] = useState(istIphoneImBrowser)
+
+  const zumCode = (adresse: string, wartezeit: number) => {
+    localStorage.setItem('juki-letzte-email', adresse)
+    setEmail(adresse)
+    setSchritt('code')
+    setCode('')
+    setWarten(wartezeit)
+    setTimeout(() => codeFeld.current?.focus(), 50)
+  }
 
   useEffect(() => {
     if (warten <= 0) return
@@ -38,7 +50,14 @@ export function Anmelden() {
     // Unbekannte Adressen bekommen keinen Code, sehen aber dieselbe Meldung.
     // So kann niemand ausprobieren, welche Adressen eingetragen sind.
     if (error && error.status === 429) {
-      setFehler('Gerade wurden zu viele Codes angefordert. Bitte warte eine Minute.')
+      // Meist: Für diese Adresse wurde gerade schon ein Code verschickt (z. B. vorhin im Browser).
+      // Der gilt 10 Minuten – also direkt zur Code-Eingabe statt warten.
+      zumCode(adresse, WARTEZEIT)
+      setFehler(
+        error.code === 'over_email_send_rate_limit' && !/seconds|Sekunden/i.test(error.message)
+          ? 'Gerade wurden sehr viele Codes verschickt. Ein Code, den du in den letzten 10 Minuten bekommen hast, gilt noch. Sonst bitte etwas später nochmal.'
+          : 'Für diese Adresse wurde gerade schon ein Code verschickt. Schau in dein Postfach (auch im Spam) – der Code gilt 10 Minuten.',
+      )
       return
     }
     if (error && (error.status ?? 0) >= 500) {
@@ -49,12 +68,7 @@ export function Anmelden() {
       setFehler('Keine Verbindung. Bist du online?')
       return
     }
-    localStorage.setItem('juki-letzte-email', adresse)
-    setEmail(adresse)
-    setSchritt('code')
-    setCode('')
-    setWarten(WARTEZEIT)
-    setTimeout(() => codeFeld.current?.focus(), 50)
+    zumCode(adresse, WARTEZEIT)
   }
 
   const codePruefen = async (e?: FormEvent) => {
@@ -128,6 +142,27 @@ export function Anmelden() {
             <img src={`${import.meta.env.BASE_URL}logo.png`} alt="Logo der JuKi Paulus" width={570} height={640} />
           </div>
         )}
+        {schritt === 'email' && iphoneHinweis && (
+          <div className="card note hinweis-iphone">
+            <b>Erst die App aufs iPhone holen</b>
+            <p style={{ margin: '6px 0 0' }}>
+              Du bist gerade im Browser. Die App auf dem Home-Bildschirm hat eine <b>eigene Anmeldung</b> – meldest du dich
+              hier an, musst du es dort nochmal tun.
+            </p>
+            <ol style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+              <li>
+                Unten auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben)
+              </li>
+              <li>
+                <b>„Zum Home-Bildschirm“</b> wählen und „Hinzufügen“
+              </li>
+              <li>Die App auf dem Home-Bildschirm öffnen und <b>dort</b> anmelden</li>
+            </ol>
+            <button type="button" className="btn ghost wide" onClick={() => setIphoneHinweis(false)}>
+              Trotzdem hier im Browser anmelden
+            </button>
+          </div>
+        )}
         {schritt === 'gast' ? (
           <form className="card form" onSubmit={gastAnmelden} noValidate>
             <label>
@@ -188,6 +223,18 @@ export function Anmelden() {
               Kein Passwort nötig. Du bekommst einen 6-stelligen Code per Mail. Die App ist nur für eingeladene Leute
               der JuKi Paulus.
             </p>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                const adresse = email.trim().toLowerCase()
+                if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adresse)) return setFehler('Gib zuerst deine E-Mail-Adresse ein.')
+                setFehler('')
+                zumCode(adresse, 0)
+              }}
+            >
+              Code schon per Mail bekommen? Hier eingeben
+            </button>
             <button
               type="button"
               className="btn ghost"

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { UpdateHinweis } from './components/UpdateHinweis'
 import { AnmeldungProvider, useAnmeldung } from './lib/anmeldung'
@@ -13,9 +13,20 @@ import { Status } from './pages/Status'
 import { Anmelden } from './pages/Anmelden'
 import { KeinZugang } from './pages/KeinZugang'
 import { GastBereich } from './pages/Gast'
+import { NichtIch } from './pages/NichtIch'
 
 function Seiten() {
   const { laedt, sitzung, ich, gast } = useAnmeldung()
+  const { pathname } = useLocation()
+
+  // Link „Das war ich nicht“ aus der Warnmail: geht immer, angemeldet oder nicht
+  if (pathname.replace(/\/$/, '') === '/nicht-ich') {
+    return (
+      <div className="shell">
+        <NichtIch />
+      </div>
+    )
+  }
 
   if (laedt) {
     return (
