@@ -164,6 +164,7 @@ export function NochmalSheet({
 
   const aufgaben = d.aufgaben.filter((a) => a.veranstaltungId === v.id).length
   const zeitplan = d.zeitplan.filter((z) => z.veranstaltungId === v.id).length
+  const termine = d.termine.filter((t) => t.veranstaltungId === v.id).length
   const dateien = d.dateien.filter((x) => x.veranstaltungId === v.id && x.link).length
   const hatGeraete = d.technik.has(v.id) && d.technik.get(v.id)!.status !== 'abgelehnt'
   const technikText = hatGeraete
@@ -171,6 +172,7 @@ export function NochmalSheet({
     : 'Technik bei Bedarf danach in der neuen Aufführung anfragen.'
   const teile = [
     zeitplan ? 'der Zeitplan' : '',
+    termine ? `${termine} ${termine === 1 ? 'Termin' : 'Termine'} wie Proben (mit gleichem Abstand, ohne Eingetragene)` : '',
     aufgaben ? `${aufgaben} ${aufgaben === 1 ? 'Aufgabe' : 'Aufgaben'} (ohne Personen, Deadlines passend verschoben)` : '',
     dateien ? `${dateien} ${dateien === 1 ? 'Datei' : 'Dateien'}` : '',
   ].filter(Boolean)

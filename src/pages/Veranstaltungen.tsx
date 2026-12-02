@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Kopf } from '../components/Layout'
 import { Sheet, useMeldung } from '../components/Bausteine'
 import { VeranstaltungKarte } from '../components/Veranstaltung'
 import { AnfrageSheet } from '../components/Technik'
+import { terminWann } from '../components/Termine'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAnmeldung } from '../lib/anmeldung'
 import { supabase } from '../lib/supabase'
 import {
@@ -209,6 +210,11 @@ function Kalender({
     for (const v of d.veranstaltungen) map.set(v.datum, [...(map.get(v.datum) ?? []), v])
     return map
   }, [d])
+  const termineProTag = useMemo(() => {
+    const map = new Map<string, Daten['termine']>()
+    for (const t of d.termine) map.set(t.datum, [...(map.get(t.datum) ?? []), t])
+    return map
+  }, [d])
 
   const tage: string[] = []
   for (const x = new Date(start); x <= ende; x.setDate(x.getDate() + 1)) tage.push(isoVon(x))
@@ -233,13 +239,14 @@ function Kalender({
         ))}
         {tage.map((t) => {
           const anzahl = proTag.get(t)?.length ?? 0
+          const termine = termineProTag.get(t)?.length ?? 0
           const kl = [t.slice(0, 7) !== monat && 'adj', t === h && 'heute', t === tag && 'sel'].filter(Boolean).join(' ')
           return (
             <button
               key={t}
               className={kl}
               onClick={() => setTag(t === tag ? null : t)}
-              aria-label={`${datumLang(t)}${anzahl ? `, ${anzahl} ${anzahl === 1 ? 'Veranstaltung' : 'Veranstaltungen'}` : ''}`}
+              aria-label={`${datumLang(t)}${anzahl ? `, ${anzahl} ${anzahl === 1 ? 'Veranstaltung' : 'Veranstaltungen'}` : ''}${termine ? `, ${termine} ${termine === 1 ? 'Termin' : 'Termine'}` : ''}`}
               aria-pressed={t === tag}
             >
               {Number(t.slice(8))}
@@ -247,18 +254,48 @@ function Kalender({
                 {Array.from({ length: Math.min(anzahl, 3) }, (_, i) => (
                   <i key={i} />
                 ))}
+                {Array.from({ length: Math.min(termine, 3 - Math.min(anzahl, 3)) }, (_, i) => (
+                  <i key={`t${i}`} className="t" />
+                ))}
               </span>
             </button>
           )
         })}
       </div>
+      {d.termine.length > 0 && (
+        <div className="legende">
+          <span style={{ ['--c' as string]: 'var(--acc)' }}>Veranstaltung</span>
+          <span className="legende-ring">Termin vorher (Probe, Treffen)</span>
+        </div>
+      )}
       {tag && (
         <>
           <h3>{datumLang(tag)}</h3>
           {(proTag.get(tag) ?? []).map((v) => (
             <VeranstaltungKarte key={v.id} v={v} d={d} />
           ))}
-          {!proTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Veranstaltung“ oder „+ Anfrage von außen“ legst du eine für diesen Tag an.</div>}
+          {(termineProTag.get(tag) ?? []).length > 0 && (
+            <div className="card" style={{ marginBottom: 10 }}>
+              {termineProTag.get(tag)!.map((t) => {
+                const v = d.veranstaltungen.find((x) => x.id === t.veranstaltungId)
+                return (
+                  <Link key={t.id} className="row hint" to={`/veranstaltungen/${t.veranstaltungId}`}>
+                    <span className="dot acc" />
+                    <span className="grow">
+                      <span className="t">{t.titel}</span>
+                      <span className="meta">
+                        <span>{terminWann(t)}</span>
+                        {t.ort && <span>{t.ort}</span>}
+                        {v && <span>für „{v.titel}“ am {datumLang(v.datum)}</span>}
+                        <span>{t.personen.length + t.gemeinden.length} dabei</span>
+                      </span>
+                    </span>
+                  </Link>
+                )
+              })}
+            </div>
+          )}
+          {!proTag.get(tag)?.length && !termineProTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Veranstaltung“ oder „+ Anfrage von außen“ legst du eine für diesen Tag an.</div>}
         </>
       )}
     </>

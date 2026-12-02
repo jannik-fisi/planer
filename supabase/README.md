@@ -36,6 +36,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_gast_zugang.sql` | Zugangscodes (`gemeinde_codes`, nur Server) und `gemeinde_zugaenge()` (Codes für die Leitung) |
 | `functions/mails/` | Server-Funktion: Mails an Ansprechpersonen von außen (Angenommen/Geplant/Abgelehnt, Rückfrage mit Antwort-an, Leih-Protokoll), Probe-Mail für die Leitung |
 | `migrations/…_mails.sql` | Mailverlauf: aus der App nur „Antwort übernehmen“ (und wieder entfernen); verschickte Mails trägt nur der Server ein |
+| `migrations/…_termine.sql` | Termine vor der Veranstaltung (Proben, Planungstreffen) mit „Ich bin dabei“; wandern beim Verschieben mit, „Nochmal aufführen“ übernimmt sie; Erinnerung für Eingetragene |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
 ## Wer darf was? (Kurzfassung der Rechte-Regeln)
@@ -45,6 +46,8 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | Veranstaltung anlegen | ✓ | ✓ | ✓ | – |
 | Aufgaben verteilen, Deadlines, Gäste einladen | als Veranstaltungsleitung | als Veranstaltungsleitung | ✓ | – |
 | Freie Aufgabe übernehmen, eigene abhaken, kommentieren | ✓ | ✓ | ✓ | ✓ |
+| Termine (Probe, Planungstreffen) anlegen/ändern | als Veranstaltungsleitung | als Veranstaltungsleitung oder bei Technik-Anfrage | ✓ | – |
+| Bei Terminen „Ich bin dabei“ | ✓ (sich selbst) | ✓ (sich selbst) | ✓ | ✓ (für die eigene Gemeinde) |
 | Technik anfragen | wenn beteiligt | ✓ | ✓ | wenn eingeladen |
 | Anfrage annehmen/planen/ablehnen, Geräte verplanen | – | ✓ | ✓ | – |
 | Status der eigenen Anfrage + wer vor Ort ist | ✓ | ✓ | ✓ | ✓ |
@@ -65,10 +68,10 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 - Wer etwas anlegt oder kommentiert, steht automatisch als Urheber:in drin und kann das nicht fälschen.
 - Anlegen mit Vorlage (`veranstaltung_anlegen`): Aufgaben aus der Vorlage entstehen mit, auch wenn eine andere Person
   die Leitung übernimmt. Deadlines, die schon vorbei wären, landen auf heute. „Nur Technik“ nur für Technik/Leitung.
-- Datum verschieben (`veranstaltung_verschieben`): nur Leitung und Veranstaltungsleitung; offene Deadlines wandern mit.
+- Datum verschieben (`veranstaltung_verschieben`): nur Leitung und Veranstaltungsleitung; offene Deadlines und kommende Termine wandern mit.
 - Nochmal aufführen (`veranstaltung_nochmal`): wer die alte Veranstaltung sehen darf, legt eine neue Aufführung an und
   leitet sie. Gibt es noch kein Konzept, entsteht eins mit dem Namen der alten Veranstaltung. Aufgaben ohne Personen,
-  Deadlines im selben Abstand (nie vor heute). Nachbesprechung schreibt nur die Veranstaltungsleitung bzw. Leitung.
+  Deadlines und Termine im selben Abstand (nie vor heute), Termine ohne Eingetragene. Nachbesprechung schreibt nur die Veranstaltungsleitung bzw. Leitung.
 - Anfrage eintragen (`anfrage_eintragen`): jede Person; sie leitet die Anfrage. Nur Technik → „Nur Technik“, mit Helfenden →
   „Alle in der JuKi“. Kontaktdaten der Ansprechperson sehen nur Technik, Leitung, wer eingetragen hat und die Veranstaltungsleitung.
 - Dateien sind nur Links mit `https://`. Am Konzept hängende Links sieht man in allen Aufführungen.

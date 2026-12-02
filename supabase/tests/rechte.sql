@@ -835,6 +835,133 @@ select test.pruefe((select count(*) from cron.job where jobname in ('erinnerunge
 \endif
 
 -- ---------------------------------------------------------------------------
+-- Termine vor der Veranstaltung (Proben, Planungstreffen)
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Termine'
+-- Eigene Probe-Veranstaltungen (frühere Prüfungen haben Leitungen getauscht und Nord gesperrt)
+update public.gemeinden set gesperrt = false where name = 'Test-Gemeinde Nord';
+insert into public.veranstaltungen (id, titel, datum, sichtbarkeit, leitung_id, erstellt_von) values
+  ('e3000000-0000-4000-8000-000000000040', 'T: Mit Proben', current_date + 30, 'alle',
+   'e1000000-0000-4000-8000-000000000006', 'e1000000-0000-4000-8000-000000000006'),
+  ('e3000000-0000-4000-8000-000000000041', 'T: Mit Gast-Probe', current_date + 30, 'eingeladene',
+   'e1000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000001');
+insert into public.veranstaltung_gemeinden (veranstaltung_id, gemeinde_id) values
+  ('e3000000-0000-4000-8000-000000000041', 'e2000000-0000-4000-8000-000000000001');
+select test.als('Noah');
+select test.erlaubt($$insert into public.termine (id, veranstaltung_id, titel, datum, uhrzeit, ort)
+    values ('e6000000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000040', 'T: Probe', current_date + 20, '18:00', 'Gemeindehaus')$$,
+  'Veranstaltungsleitung legt einen Termin an');
+select test.pruefe((select erstellt_von from public.termine where id = 'e6000000-0000-4000-8000-000000000001') = 'e1000000-0000-4000-8000-000000000006',
+  'Wer den Termin angelegt hat, wird automatisch eingetragen');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from public.termine where titel = 'T: Probe'$$) = 1, 'Mitglied sieht Termine von Veranstaltungen für alle');
+select test.verboten($$insert into public.termine (veranstaltung_id, titel, datum)
+    values ('e3000000-0000-4000-8000-000000000040', 'T: Eigener Termin', current_date + 5)$$,
+  'Mitglied ohne Leitung legt keine Termine an');
+select test.verboten($$update public.termine set datum = current_date + 3 where titel = 'T: Probe'$$,
+  'Mitglied ändert keine Termine');
+select test.verboten($$delete from public.termine where titel = 'T: Probe'$$, 'Mitglied löscht keine Termine');
+select test.erlaubt($$insert into public.termin_teilnahmen (termin_id) values ('e6000000-0000-4000-8000-000000000001')$$,
+  'Mitglied trägt sich bei einem Termin ein („Ich bin dabei“)');
+select test.verboten($$insert into public.termin_teilnahmen (termin_id, person_id)
+    values ('e6000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000006')$$,
+  'Mitglied trägt niemand anderen ein');
+select test.verboten($$insert into public.termin_teilnahmen (termin_id) values ('e6000000-0000-4000-8000-000000000001')$$,
+  'Doppelt eintragen geht nicht');
+select test.pruefe(test.anzahl($$select * from public.termin_teilnahmen where termin_id = 'e6000000-0000-4000-8000-000000000001'$$) = 1,
+  'Mitglied sieht, wer dabei ist');
+reset role;
+-- Ein Termin an „Nur Technik“ (Mia sieht die Veranstaltung nicht)
+insert into public.termine (id, veranstaltung_id, titel, datum)
+  values ('e6000000-0000-4000-8000-000000000002', 'e3000000-0000-4000-8000-000000000002', 'T: Technik-Treffen', current_date + 10);
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from public.termine where titel = 'T: Technik-Treffen'$$) = 0,
+  'Mitglied sieht keine Termine von Veranstaltungen, die es nicht sieht');
+select test.verboten($$insert into public.termin_teilnahmen (termin_id) values ('e6000000-0000-4000-8000-000000000002')$$,
+  'Mitglied trägt sich nicht bei unsichtbaren Terminen ein');
+reset role;
+select test.als('Tim');
+select test.verboten($$delete from public.termin_teilnahmen where termin_id = 'e6000000-0000-4000-8000-000000000001'$$,
+  'Andere tragen niemanden aus');
+reset role;
+select test.als('Noah');
+select test.erlaubt($$update public.termine set uhrzeit = '18:30', notiz = 'Bitte Noten mitbringen' where id = 'e6000000-0000-4000-8000-000000000001'$$,
+  'Veranstaltungsleitung ändert den Termin');
+select test.verboten($$update public.termine set veranstaltung_id = 'e3000000-0000-4000-8000-000000000041' where id = 'e6000000-0000-4000-8000-000000000001'$$,
+  'Ein Termin wandert nicht zu einer anderen Veranstaltung');
+select test.erlaubt($$delete from public.termin_teilnahmen where termin_id = 'e6000000-0000-4000-8000-000000000001'$$,
+  'Veranstaltungsleitung kann Leute austragen');
+reset role;
+select test.als('Tim');
+select test.erlaubt($$insert into public.termine (veranstaltung_id, titel, datum)
+    values ('e3000000-0000-4000-8000-000000000004', 'T: Technik-Check vor Ort', current_date + 25)$$,
+  'Technik legt bei einer Technik-Anfrage Termine an (wie beim Zeitplan)');
+reset role;
+
+-- Gast
+insert into public.termine (id, veranstaltung_id, titel, datum)
+  values ('e6000000-0000-4000-8000-000000000003', 'e3000000-0000-4000-8000-000000000041', 'T: Gemeinsame Probe', current_date + 15);
+insert into public.termin_teilnahmen (termin_id, person_id)
+  values ('e6000000-0000-4000-8000-000000000003', 'e1000000-0000-4000-8000-000000000004');
+select test.als('Nord');
+select test.pruefe(test.anzahl($$select * from public.termine where titel like 'T:%'$$) = 1,
+  'Gast sieht nur Termine der Veranstaltungen, zu denen die Gemeinde eingeladen ist');
+select test.pruefe(test.anzahl($$select * from public.personen where name = 'T Mia'$$) = 1,
+  'Gast sieht die Namen der Leute, die beim Termin dabei sind');
+select test.erlaubt($$insert into public.termin_teilnahmen (termin_id) values ('e6000000-0000-4000-8000-000000000003')$$,
+  'Gast trägt die eigene Gemeinde ein („Wir sind dabei“)');
+select test.verboten($$insert into public.termin_teilnahmen (termin_id, gemeinde_id, person_id)
+    values ('e6000000-0000-4000-8000-000000000003', null, 'e1000000-0000-4000-8000-000000000006')$$,
+  'Gast trägt keine Personen ein');
+select test.verboten($$insert into public.termine (veranstaltung_id, titel, datum)
+    values ('e3000000-0000-4000-8000-000000000041', 'T: Gast-Termin', current_date + 5)$$,
+  'Gast legt keine Termine an');
+select test.erlaubt($$delete from public.termin_teilnahmen where termin_id = 'e6000000-0000-4000-8000-000000000003' and gemeinde_id is not null$$,
+  'Gast trägt die eigene Gemeinde wieder aus');
+select test.verboten($$delete from public.termin_teilnahmen where termin_id = 'e6000000-0000-4000-8000-000000000003'$$,
+  'Gast trägt keine anderen aus');
+reset role;
+select test.als('Süd');
+select test.pruefe(test.anzahl('select * from public.termine') = 0, 'Gesperrte Gemeinde sieht keine Termine');
+reset role;
+
+-- Datum ändern und „Nochmal aufführen“
+select test.als('Noah');
+select test.erlaubt($$select public.veranstaltung_verschieben('e3000000-0000-4000-8000-000000000040', current_date + 37, true)$$,
+  'Veranstaltung um eine Woche verschieben');
+reset role;
+select test.pruefe((select datum from public.termine where id = 'e6000000-0000-4000-8000-000000000001') = current_date + 27,
+  'Kommende Termine wandern beim Verschieben mit');
+select test.als('Noah');
+select test.erlaubt($$select public.veranstaltung_verschieben('e3000000-0000-4000-8000-000000000040', current_date + 30, false)$$,
+  'Zurück verschieben ohne Mitwandern');
+reset role;
+select test.pruefe((select datum from public.termine where id = 'e6000000-0000-4000-8000-000000000001') = current_date + 27,
+  'Ohne Haken bleiben die Termine, wo sie sind');
+insert into public.termin_teilnahmen (termin_id, person_id)
+  values ('e6000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000004');
+select test.als('Noah');
+select public.veranstaltung_nochmal('e3000000-0000-4000-8000-000000000040', 'T: Termine nochmal', current_date + 100, '', null);
+reset role;
+select test.pruefe((select count(*) = 1 and min(t.datum) = current_date + 97 and min(t.uhrzeit) = '18:30' and min(t.notiz) = 'Bitte Noten mitbringen'
+                    from public.termine t join public.veranstaltungen v on v.id = t.veranstaltung_id where v.titel = 'T: Termine nochmal'),
+  '„Nochmal aufführen“ übernimmt Termine mit gleichem Abstand, Uhrzeit und Notiz');
+select test.pruefe(not exists (select 1 from public.termin_teilnahmen tt join public.termine t on t.id = tt.termin_id
+                               join public.veranstaltungen v on v.id = t.veranstaltung_id where v.titel = 'T: Termine nochmal'),
+  '… aber ohne die Leute, die beim letzten Mal dabei waren');
+select test.als('server');
+select test.erlaubt($$insert into public.erinnerungen_gesendet (art, bezug, person_id)
+    values ('termin_morgen', 'e6000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000004')$$,
+  'Server-Funktion merkt sich Termin-Erinnerungen');
+select test.pruefe(test.anzahl('select * from public.termin_teilnahmen') >= 1, 'Server-Funktion liest, wer bei Terminen dabei ist');
+reset role;
+select test.als('niemand');
+select test.verboten('select * from public.termine', 'Ohne Anmeldung sieht man keine Termine');
+reset role;
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

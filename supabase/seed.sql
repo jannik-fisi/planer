@@ -139,6 +139,28 @@ insert into public.helfende (veranstaltung_id, person_id) values
   (pg_temp.k('va/e8'), pg_temp.k('person/noah'))
 on conflict do nothing;
 
+-- Termine vor der Veranstaltung (Proben, Planungstreffen)
+insert into public.termine (id, veranstaltung_id, titel, datum, uhrzeit, ort, notiz, erstellt_von)
+select pg_temp.k('termin/' || key), pg_temp.k('va/' || va), titel, datum::date, uhrzeit::time, ort, notiz, pg_temp.k('person/alex')
+from (values
+  ('e2-treffen', 'e2', 'Planungstreffen', '2026-12-04', '18:30', 'Jugendraum', 'Ablauf und Liedauswahl festlegen'),
+  ('e2-band',    'e2', 'Bandprobe',       '2026-12-10', '19:00', 'Gemeindehaus', 'Bitte Noten ausgedruckt mitbringen'),
+  ('e2-general', 'e2', 'Generalprobe',    '2026-12-18', '18:00', 'Pauluskirche', null),
+  ('e5-treffen', 'e5', 'Planungstreffen mit St. Marien', '2027-01-12', '19:00', 'Gemeindehaus St. Marien', null)
+) as t (key, va, titel, datum, uhrzeit, ort, notiz)
+on conflict do nothing;
+
+insert into public.termin_teilnahmen (id, termin_id, person_id, gemeinde_id)
+select pg_temp.k('teilnahme/' || termin || '/' || wer), pg_temp.k('termin/' || termin),
+       case when wer like 'person/%' then pg_temp.k(wer) end,
+       case when wer like 'gemeinde/%' then pg_temp.k(wer) end
+from (values
+  ('e2-treffen', 'person/alex'), ('e2-treffen', 'person/emma'), ('e2-treffen', 'person/noah'),
+  ('e2-band', 'person/noah'), ('e2-band', 'person/tim'),
+  ('e5-treffen', 'person/alex'), ('e5-treffen', 'gemeinde/marien')
+) as t (termin, wer)
+on conflict do nothing;
+
 -- Aufgaben & Kommentare -----------------------------------------------------
 insert into public.aufgaben (id, veranstaltung_id, titel, person_id, gemeinde_id, faellig_am, erledigt_am)
 select pg_temp.k('aufgabe/' || va || '/' || titel), pg_temp.k('va/' || va), titel,

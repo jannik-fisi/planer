@@ -8,12 +8,14 @@ import { DateienReiter, LinkSheet } from '../components/Dateien'
 import { Sitzung } from '../components/Sitzung'
 import { AnfrageKarte, KontaktSheet, TechnikReiter } from '../components/Technik'
 import { GaesteKarte } from '../components/Gaeste'
+import { TermineKarte } from '../components/Termine'
 import { useAnmeldung } from '../lib/anmeldung'
 import { supabase } from '../lib/supabase'
 import {
   SICHTBARKEIT,
   abstandText,
   darfVerwalten,
+  darfZeitplan,
   datumKurzJahr,
   fehlerText,
   heute,
@@ -86,8 +88,7 @@ export function VeranstaltungDetail() {
   }
 
   const verwalten = darfVerwalten(v, ich)
-  const technik = daten.technik.get(v.id)
-  const zeitplanRecht = verwalten || (ich.istTechnik && !!technik)
+  const zeitplanRecht = darfZeitplan(v, daten, ich)
   const vorbei = tageBis(v.datum) < 0
   const offeneAufgaben = daten.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.erledigtAm).length
   const dateienAnzahl = daten.dateien.filter((x) => x.veranstaltungId === v.id || (v.konzeptId && x.konzeptId === v.konzeptId)).length
@@ -123,6 +124,7 @@ export function VeranstaltungDetail() {
       />
       <main className="main">
         <OrtUndZeitplan v={v} d={daten} darf={zeitplanRecht && !vorbei} bearbeiten={() => setSheet('zeitplan')} konzept={() => setSheet('konzept')} />
+        <TermineKarte v={v} d={daten} ichId={ich.id} darf={zeitplanRecht && !vorbei} ausfuehren={ausfuehren} geaendert={nachAenderung} />
 
         {vorbei && (
           <>
@@ -552,6 +554,7 @@ function BearbeitenSheet({ offen, v, d, ich, schliessen, fertig }: SheetProps & 
   }, [offen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const offeneAufgaben = d.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.erledigtAm).length
+  const kommendeTermine = d.termine.filter((t) => t.veranstaltungId === v.id && t.datum >= heute()).length
   const verschoben = datum && datum !== v.datum ? Math.round((new Date(datum + 'T12:00').getTime() - new Date(v.datum + 'T12:00').getTime()) / 864e5) : 0
 
   const speichern = async (e: FormEvent) => {
@@ -573,7 +576,8 @@ function BearbeitenSheet({ offen, v, d, ich, schliessen, fertig }: SheetProps & 
       }
     }
     setLaeuft(false)
-    await fertig(verschoben && mit && offeneAufgaben ? 'Gespeichert. Die offenen Deadlines sind mitgewandert.' : 'Gespeichert.')
+    const mitgewandert = [offeneAufgaben && 'offenen Deadlines', kommendeTermine && 'Termine'].filter(Boolean).join(' und ')
+    await fertig(verschoben && mit && mitgewandert ? `Gespeichert. Die ${mitgewandert} sind mitgewandert.` : 'Gespeichert.')
   }
 
   const weg = async () => {
@@ -609,10 +613,16 @@ function BearbeitenSheet({ offen, v, d, ich, schliessen, fertig }: SheetProps & 
             </select>
           </label>
         </div>
-        {verschoben !== 0 && offeneAufgaben > 0 && (
+        {verschoben !== 0 && (offeneAufgaben > 0 || kommendeTermine > 0) && (
           <label className="cb">
             <input type="checkbox" checked={mit} onChange={(e) => setMit(e.target.checked)} />
-            {offeneAufgaben} offene Deadlines um {Math.abs(verschoben)} {Math.abs(verschoben) === 1 ? 'Tag' : 'Tage'} {verschoben > 0 ? 'nach hinten' : 'nach vorne'} schieben
+            {[
+              offeneAufgaben > 0 && `${offeneAufgaben} offene ${offeneAufgaben === 1 ? 'Deadline' : 'Deadlines'}`,
+              kommendeTermine > 0 && `${kommendeTermine} ${kommendeTermine === 1 ? 'Termin' : 'Termine'}`,
+            ]
+              .filter(Boolean)
+              .join(' und ')}{' '}
+            um {Math.abs(verschoben)} {Math.abs(verschoben) === 1 ? 'Tag' : 'Tage'} {verschoben > 0 ? 'nach hinten' : 'nach vorne'} schieben
           </label>
         )}
         {sicht === 'eingeladene' && v.sichtbarkeit !== 'eingeladene' && (

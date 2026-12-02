@@ -10,6 +10,7 @@
 // GitHub Actions (mit dem geheimen Schlüssel). Was schon verschickt wurde, wird nie doppelt geschickt.
 //   morgens (ca. 7 Uhr):      bald fällig (1–3 Tage), heute fällig, überfällig → Leitung, kein Techniker → Technik
 //   nachmittags (ca. 16 Uhr): nochmal für alles, was heute oder morgen fällig ist (nach der Schule)
+//   Termine (Proben, Planungstreffen): an alle Eingetragenen nachmittags am Vortag und morgens am Tag
 //
 // Der Schlüssel zum Versenden (VAPID) wird beim ersten Aufruf hier erzeugt und in der Tabelle
 // app_schluessel abgelegt. Er verlässt den Server nie, niemand muss ihn von Hand eintragen.
@@ -152,7 +153,7 @@ async function taeglich(admin: SupabaseClient, durchgang: 'morgens' | 'nachmitta
   const heute = heuteBerlin()
   const in3 = plusTage(heute, 3)
   const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
-  const zaehler = { in3: 0, heute: 0, ueberfaellig: 0, kein_techniker: 0, nm_heute: 0, nm_morgen: 0, aufgeraeumt: 0 }
+  const zaehler = { in3: 0, heute: 0, ueberfaellig: 0, kein_techniker: 0, nm_heute: 0, nm_morgen: 0, termin_heute: 0, termin_morgen: 0, aufgeraeumt: 0 }
 
   const { data: personen } = await admin.from('personen').select('id, name, ist_technik, entfernt_am')
   const aktiv = new Map((personen ?? []).filter((p) => !p.entfernt_am).map((p) => [p.id, p]))
@@ -181,6 +182,7 @@ async function taeglich(admin: SupabaseClient, durchgang: 'morgens' | 'nachmitta
         tag: `aufgabe-${a.id}`,
       }, erg)
     }
+    await terminErinnerungen(admin, morgen, 'termin_morgen', aktiv, zaehler, erg)
     return { datum: heute, durchgang, ...zaehler, ...erg }
   }
 
@@ -249,7 +251,10 @@ async function taeglich(admin: SupabaseClient, durchgang: 'morgens' | 'nachmitta
     }
   }
 
-  // 4. Aufräumen: Fotos/Unterschriften, auf die nichts mehr zeigt (z. B. Teil gelöscht), älter als 1 Tag
+  // 4. Termine heute (Proben, Planungstreffen): an alle, die sich eingetragen haben
+  await terminErinnerungen(admin, heute, 'termin_heute', aktiv, zaehler, erg)
+
+  // 5. Aufräumen: Fotos/Unterschriften, auf die nichts mehr zeigt (z. B. Teil gelöscht), älter als 1 Tag
   const { data: dfo } = await admin.from('defekte').select('foto_pfad').not('foto_pfad', 'is', null)
   const { data: lpr } = await admin.from('leih_protokolle').select('unterschrift_pfad')
   const benutzt = new Set([...(dfo ?? []).map((x) => x.foto_pfad), ...(lpr ?? []).map((x) => x.unterschrift_pfad)])
@@ -265,10 +270,42 @@ async function taeglich(admin: SupabaseClient, durchgang: 'morgens' | 'nachmitta
     }
   }
 
-  // 5. Alte Einträge „schon verschickt“ nach 90 Tagen löschen
+  // 6. Alte Einträge „schon verschickt“ nach 90 Tagen löschen
   await admin.from('erinnerungen_gesendet').delete().lt('gesendet_am', new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString())
 
   return { datum: heute, durchgang, ...zaehler, ...erg }
+}
+
+/** Erinnerung an Termine (Proben, Planungstreffen) für alle Eingetragenen – Gast-Gemeinden haben (noch) keine Geräte */
+async function terminErinnerungen(
+  admin: SupabaseClient,
+  datum: string,
+  art: 'termin_heute' | 'termin_morgen',
+  aktiv: Map<string, unknown>,
+  zaehler: Record<string, number>,
+  erg: Ergebnis,
+) {
+  const { data: termine, error } = await admin
+    .from('termine')
+    .select('id, titel, uhrzeit, ort, veranstaltung_id, veranstaltungen(titel), termin_teilnahmen(person_id)')
+    .eq('datum', datum)
+  if (error) throw error
+  for (const t of termine ?? []) {
+    const leute = ((t.termin_teilnahmen ?? []) as { person_id: string | null }[])
+      .map((x) => x.person_id)
+      .filter((p): p is string => !!p && aktiv.has(p))
+    const an = await nochNicht(admin, art, t.id, leute)
+    if (!an.length) continue
+    zaehler[art]++
+    const v = (Array.isArray(t.veranstaltungen) ? t.veranstaltungen[0] : t.veranstaltungen) as { titel: string } | null
+    const wann = t.uhrzeit ? `${String(t.uhrzeit).slice(0, 5)} Uhr` : 'Uhrzeit noch offen'
+    await anPersonen(admin, an, {
+      titel: `${art === 'termin_heute' ? 'Heute' : 'Morgen'}: ${t.titel}`,
+      text: [wann, t.ort, v?.titel].filter(Boolean).join(' · '),
+      url: `veranstaltungen/${t.veranstaltung_id}`,
+      tag: `termin-${t.id}`,
+    }, erg)
+  }
 }
 
 // ---------------------------------------------------------------------------

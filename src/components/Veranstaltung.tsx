@@ -12,6 +12,7 @@ import {
   faelligFarbe,
   faelligText,
   fehlerText,
+  heute,
   tagUndMonat,
   type Aufgabe,
   type Daten,
@@ -32,6 +33,7 @@ export function VeranstaltungKarte({ v, d, reiter }: { v: Veranstaltung; d: Date
   const technik = d.technik.get(v.id)
   const helfend = d.helfende.filter((h) => h.veranstaltungId === v.id).length
   const nr = v.konzeptId ? d.veranstaltungen.filter((x) => x.konzeptId === v.konzeptId && x.datum <= v.datum).length : 0
+  const termin = d.termine.find((x) => x.veranstaltungId === v.id && x.datum >= heute())
   return (
     <Link className="card ev" to={`/veranstaltungen/${v.id}`} state={reiter ? { reiter } : undefined}>
       <span className="datum-box">
@@ -50,6 +52,11 @@ export function VeranstaltungKarte({ v, d, reiter }: { v: Veranstaltung; d: Date
           {v.helfendeGesucht && (
             <span className={`chip ${helfend >= v.helfendeGesucht ? 'grn' : 'acc'}`}>
               {helfend} von {v.helfendeGesucht} Helfenden
+            </span>
+          )}
+          {termin && (
+            <span className="chip">
+              {termin.titel} {datumKurz(termin.datum)}
             </span>
           )}
         </span>
