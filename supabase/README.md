@@ -38,6 +38,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `migrations/…_mails.sql` | Mailverlauf: aus der App nur „Antwort übernehmen“ (und wieder entfernen); verschickte Mails trägt nur der Server ein |
 | `migrations/…_termine.sql` | Termine vor der Veranstaltung (Proben, Planungstreffen) mit „Ich bin dabei“; wandern beim Verschieben mit, „Nochmal aufführen“ übernimmt sie; Erinnerung für Eingetragene |
 | `migrations/…_bestand_import.sql` | Feld `inventarnummern` an Teilen (für den Bestand-Import aus einer Tabelle; Import selbst in der App, nur Leitung) |
+| `functions/kalender` | Kalender-Datei (.ics) mit Erinnerungen aus den Angaben im Link – ohne Anmeldung, liest keine Datenbank, speichert nichts |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
 ## Wer darf was? (Kurzfassung der Rechte-Regeln)

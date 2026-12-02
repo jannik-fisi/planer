@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon'
 import { UpdateHinweis } from '../components/UpdateHinweis'
 import { linkPruefen } from '../components/Dateien'
 import { GastTermineKarte } from '../components/Termine'
+import { KalenderKnopf, veranstaltungEintrag } from '../components/Kalender'
 import { personName, zustaendigName } from '../components/Veranstaltung'
 import { Status } from './Status'
 import { istTest } from '../lib/config'
@@ -19,6 +20,7 @@ import {
   faelligFarbe,
   faelligText,
   fehlerText,
+  heute,
   tageBis,
   useDaten,
   type Aufgabe,
@@ -236,17 +238,20 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
     <>
       <GastKopf titel={v.titel} sub={`${datumLang(v.datum)} · ${v.ort}${v.leitungId ? ` · Leitung: ${personName(d, v.leitungId)}` : ''}`} zurueck />
       <main className="main">
-        {zeitplan.length > 0 && (
+        {(zeitplan.length > 0 || v.datum >= heute()) && (
           <div className="card note">
-            <b>Zeitplan</b>
-            <div style={{ marginTop: 6 }}>
-              {zeitplan.map((z) => (
-                <div className="pl" key={z.id}>
-                  <b>{z.uhrzeit}</b>
-                  <span>{z.was}</span>
-                </div>
-              ))}
-            </div>
+            <b>{zeitplan.length ? 'Zeitplan' : v.ort}</b>
+            {zeitplan.length > 0 && (
+              <div style={{ marginTop: 6 }}>
+                {zeitplan.map((z) => (
+                  <div className="pl" key={z.id}>
+                    <b>{z.uhrzeit}</b>
+                    <span>{z.was}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {v.datum >= heute() && <KalenderKnopf eintrag={veranstaltungEintrag(v, zeitplan)} />}
           </div>
         )}
 
@@ -420,6 +425,11 @@ function KommentarSheet({
             {a.personId || a.gemeindeId ? `Zuständig: ${unsere ? 'ihr' : zustaendigName(d, a)}` : 'Sucht noch jemanden'} · {faelligText(a.faelligAm)}
           </p>
           {a.beschreibung && <p style={{ whiteSpace: 'pre-wrap' }}>{a.beschreibung}</p>}
+          {!a.erledigtAm && (
+            <KalenderKnopf
+              eintrag={{ uid: `aufgabe-${a.id}`, titel: `Deadline: ${a.titel}`, datum: a.faelligAm, text: a.beschreibung, pfad: `veranstaltungen/${a.veranstaltungId}` }}
+            />
+          )}
           {unsere && !a.erledigtAm && (
             <button
               className="btn ghost wide"
