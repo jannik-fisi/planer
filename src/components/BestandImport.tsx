@@ -58,9 +58,6 @@ export function ImportSheet({
         name: z.name.trim(),
         kategorie: z.kategorie,
         anzahl: z.anzahl,
-        lagerort: z.lagerort,
-        inventarnummern: z.inventarnummern,
-        notiz: z.seriennummern ? `Seriennummern: ${z.seriennummern}`.slice(0, 1000) : null,
       })),
     )
     setLaeuft(false)
@@ -79,9 +76,9 @@ export function ImportSheet({
             auswählen. Du siehst erst eine Vorschau, gespeichert wird nichts, bevor du „Importieren“ tippst.
           </p>
           <p className="meta" style={{ display: 'block' }}>
-            Die Tabelle braucht eine Kopfzeile mit z. B. „Anzahl“, „Inventarnr.“ und „Lagerort“, der Name steht in der ersten Spalte.
-            Zeilen wie „XLR:“ gelten als Überschrift („1m“ darunter wird „XLR 1m“). Gleiche Namen werden zu einer Position mit Anzahl
-            zusammengefasst, die Inventarnummern bleiben dabei.
+            Die Tabelle braucht eine Kopfzeile mit „Anzahl“, der Name steht in der ersten Spalte. Zeilen wie „XLR:“ gelten als
+            Überschrift („1m“ darunter wird „XLR 1m“). Gleiche Namen werden zu einer Position mit Anzahl zusammengefasst. Übernommen
+            werden nur Name, Kategorie und Anzahl.
           </p>
           <label className="btn wide" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', fontWeight: 700 }}>
             CSV-Datei auswählen
@@ -121,11 +118,11 @@ export function ImportSheet({
                     <option key={k}>{k}</option>
                   ))}
                 </select>
-                <div className="meta voll">
-                  <span>{z.lagerort ?? 'ohne Lagerort'}</span>
-                  {z.inventarnummern && <span>Inv.-Nr. {z.inventarnummern}</span>}
-                  {z.gibtEs && <span className="chip org">gibt es schon</span>}
-                </div>
+                {z.gibtEs && (
+                  <div className="meta voll">
+                    <span className="chip org">gibt es schon</span>
+                  </div>
+                )}
                 {z.hinweise.map((h) => (
                   <div className="meta voll import-hinweis" key={h}>
                     {h}

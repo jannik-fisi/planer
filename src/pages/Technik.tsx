@@ -68,7 +68,7 @@ export function Technik() {
             ? 'Wo ist Technik verplant, passt ein Termin?'
             : ansicht === 'bestand'
               ? bestand
-                ? `${bestand.teile.length} Positionen · ${bestand.teile.filter((t) => t.istCase).length} Cases · ${new Set(bestand.defekte.filter((x) => !x.repariertAm).map((x) => x.teilId)).size} mit Defekt`
+                ? `${bestand.teile.length} Positionen · ${new Set(bestand.defekte.filter((x) => !x.repariertAm).map((x) => x.teilId)).size} mit Defekt`
                 : 'Bestand'
               : daten
                 ? `${neu.length} neu · ${inArbeit.length} in Arbeit · ${geplant.length} geplant${ohneVorOrt ? ` · ${ohneVorOrt} ohne Techniker` : ''}`

@@ -235,26 +235,31 @@ from (values
 on conflict do nothing;
 
 -- Technik-Bestand -----------------------------------------------------------
-insert into public.teile (id, name, kategorie, anzahl, lagerort, ist_case, inhalt, geprueft_am, erstellt_von)
-select pg_temp.k('teil/' || key), name, kat, anzahl, ort, ist_case, inhalt, '2026-03-14', pg_temp.k('person/tim')
+-- Echter Bestand der JuKi (nur Name, Kategorie, Anzahl – nichts Geheimes). Die früheren erfundenen
+-- Teile (Funkmikros, Beamer …) werden entfernt. Gibt es ein Teil mit gleichem Namen schon
+-- (z. B. per Import in der App angelegt), wird es nicht doppelt angelegt.
+delete from public.teile where id in (select pg_temp.k('teil/i' || n) from generate_series(1, 12) as n);
+
+insert into public.teile (id, name, kategorie, anzahl)
+select pg_temp.k('teil/' || key), name, 'Kabel', anzahl
 from (values
-  ('i1', 'Funkmikrofon (Hand)', 'Ton', 4, 'Mikro-Case', false, null),
-  ('i2', 'Headset-Mikrofon', 'Ton', 2, 'Mikro-Case', false, null),
-  ('i3', 'Mischpult-Case', 'Ton', 1, 'Technikraum', true, 'Digitalpult, Stagebox, Netzteil, Tablet'),
-  ('i4', 'Aktivbox 12 Zoll', 'Ton', 4, 'Keller', false, null),
-  ('i5', 'Subwoofer', 'Ton', 2, 'Keller', false, null),
-  ('i6', 'Moving-Head-Case', 'Licht', 2, 'Kiste L1', true, 'je 3 Moving Heads, Stromkabel, Safeties'),
-  ('i7', 'LED-Scheinwerfer', 'Licht', 12, 'Kiste L2', false, null),
-  ('i8', 'Nebelmaschine', 'Licht', 1, 'Regal B', false, null),
-  ('i9', 'Lichtpult', 'Licht', 1, 'Technikraum', false, null),
-  ('i10', 'Beamer', 'Video', 1, 'Schrank Büro', false, null),
-  ('i11', 'Leinwand 3 m', 'Video', 1, 'Keller', false, null),
-  ('i12', 'Kabel-Case', 'Kabel', 3, 'Kabelregal', true, 'XLR 10 m ×10, DMX ×8, Strom ×6, Mehrfachstecker ×4')
-) as t (key, name, kat, anzahl, ort, ist_case, inhalt)
+  ('xlr1', 'XLR 1m', 5), ('xlr25', 'XLR 2,5m', 10), ('xlr6', 'XLR 6m', 15), ('xlr10', 'XLR 10m', 30), ('xlr20', 'XLR 20m', 8),
+  ('yklinke', 'Y Kabel Miniklinke Stereo', 1), ('klinke', 'Klinke Mono', 2),
+  ('dmx2', 'DMX 2m', 30), ('dmx5', 'DMX 5m', 19), ('dmx10', 'DMX 10m', 13), ('dmx20', 'DMX 20m', 3),
+  ('s15_3', 'Schuko 1,5mm 3m', 5), ('s15_10', 'Schuko 1,5mm 10m', 5),
+  ('s15_v3', 'Schuko 1,5mm 3er Verteiler', 5), ('s15_v5', 'Schuko 1,5mm 5er Verteiler', 1),
+  ('s25_1', 'Schuko 2,5mm 1m', 5), ('s25_5', 'Schuko 2,5mm 5m', 10), ('s25_10', 'Schuko 2,5mm 10m', 5),
+  ('s25_5v3', 'Schuko 2,5mm 5m 3er Verteiler', 5), ('s25_v3', 'Schuko 2,5mm 3er Verteiler', 4),
+  ('s25_v5', 'Schuko 2,5mm 5er Verteiler', 2),
+  ('starkstrom', 'Starkstrom verteiler', 1), ('slink_t', 'S-Link Trommel', 1), ('slink_k', 'S-Link Kabel', 1)
+) as t (key, name, anzahl)
+where not exists (select 1 from public.teile x where lower(x.name) = lower(t.name))
 on conflict do nothing;
 
-insert into public.defekte (id, teil_id, beschreibung, gemeldet_von, gemeldet_am) values
-  (pg_temp.k('defekt/nebel'), pg_temp.k('teil/i8'), 'Pumpe läuft, aber es kommt kein Nebel.', pg_temp.k('person/paul'), '2026-11-14')
+-- Ein erfundener Defekt zum Ausprobieren (nach Namen, damit er auch zu importierten Teilen passt)
+insert into public.defekte (id, teil_id, beschreibung, gemeldet_von, gemeldet_am)
+select pg_temp.k('defekt/xlr10'), x.id, 'Stecker wackelt, Ton knackt.', pg_temp.k('person/paul'), '2026-11-14'
+from public.teile x where x.name = 'XLR 10m'
 on conflict do nothing;
 
 -- Technik-Ablauf (erst „vor Ort“, dann die Anfragen, weil „Geplant“ mindestens einen Techniker braucht)
@@ -287,15 +292,15 @@ insert into public.anfrage_mails (id, veranstaltung_id, art, text, person_id, er
 on conflict do nothing;
 
 insert into public.reservierungen (veranstaltung_id, teil_id, anzahl, gepackt)
-select pg_temp.k('va/' || va), pg_temp.k('teil/' || teil), anzahl, coalesce(gepackt, false)
+select pg_temp.k('va/' || va), x.id, anzahl, coalesce(gepackt, false)
 from (values
-  ('e2', 'i1', 1, null), ('e2', 'i2', 2, null), ('e2', 'i3', 1, true), ('e2', 'i4', 2, null),
-  ('e2', 'i6', 2, null), ('e2', 'i7', 8, null), ('e2', 'i9', 1, null), ('e2', 'i10', 1, null),
-  ('e2', 'i12', 2, true),
-  ('e4', 'i1', 3, null),
-  ('e1', 'i4', 2, null), ('e1', 'i1', 1, null), ('e1', 'i12', 1, null),
-  ('p1', 'i6', 2, null), ('p1', 'i7', 8, null), ('p1', 'i3', 1, null), ('p1', 'i12', 2, null),
-  ('p2', 'i6', 1, null), ('p2', 'i7', 6, null), ('p2', 'i3', 1, null), ('p2', 'i12', 2, null),
-  ('p3', 'i1', 2, null), ('p3', 'i3', 1, null), ('p3', 'i10', 1, null), ('p3', 'i11', 1, null)
-) as t (va, teil, anzahl, gepackt)
+  ('e2', 'XLR 10m', 12, true), ('e2', 'XLR 6m', 6, null), ('e2', 'DMX 5m', 8, null), ('e2', 'DMX 10m', 4, null),
+  ('e2', 'Schuko 2,5mm 10m', 3, true), ('e2', 'Schuko 2,5mm 3er Verteiler', 3, null), ('e2', 'Klinke Mono', 2, null),
+  ('e4', 'XLR 10m', 4, null), ('e4', 'Schuko 1,5mm 10m', 2, null), ('e4', 'Schuko 1,5mm 3er Verteiler', 2, null),
+  ('e1', 'XLR 6m', 2, null), ('e1', 'Y Kabel Miniklinke Stereo', 1, null), ('e1', 'Schuko 1,5mm 3m', 1, null),
+  ('p1', 'XLR 10m', 10, null), ('p1', 'DMX 5m', 6, null), ('p1', 'Schuko 2,5mm 5m', 4, null),
+  ('p2', 'XLR 10m', 10, null), ('p2', 'DMX 5m', 6, null), ('p2', 'Schuko 2,5mm 5m', 4, null),
+  ('p3', 'XLR 6m', 8, null), ('p3', 'DMX 2m', 10, null), ('p3', 'Schuko 2,5mm 10m', 2, null)
+) as t (va, name, anzahl, gepackt)
+join public.teile x on x.name = t.name
 on conflict do nothing;

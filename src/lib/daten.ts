@@ -344,11 +344,7 @@ export type Teil = {
   name: string
   kategorie: Kategorie
   anzahl: number
-  lagerort: string | null
-  istCase: boolean
-  inhalt: string | null
   notiz: string | null
-  inventarnummern: string | null
   geprueftAm: string | null
 }
 export type Defekt = {
@@ -380,7 +376,7 @@ export type Bestand = {
 
 async function ladeBestand(): Promise<Bestand> {
   const [t, df, r, inv] = await Promise.all([
-    supabase.from('teile').select('id, name, kategorie, anzahl, lagerort, ist_case, inhalt, notiz, inventarnummern, geprueft_am').order('name'),
+    supabase.from('teile').select('id, name, kategorie, anzahl, notiz, geprueft_am'),
     supabase.from('defekte').select('id, teil_id, beschreibung, foto_pfad, gemeldet_von, gemeldet_am, repariert_am').order('gemeldet_am', { ascending: false }),
     supabase.from('reservierungen').select('veranstaltung_id, teil_id, anzahl, gepackt, raus, zurueck, beschaedigt, veranstaltungen(datum, titel)'),
     supabase.from('inventuren').select('id, gestartet_am, inventur_pruefungen(teil_id)').is('abgeschlossen_am', null),
@@ -389,18 +385,17 @@ async function ladeBestand(): Promise<Bestand> {
   if (fehler?.error) throw fehler.error
   const offen = (inv.data ?? [])[0]
   return {
-    teile: (t.data ?? []).map((x) => ({
-      id: x.id,
-      name: x.name,
-      kategorie: x.kategorie,
-      anzahl: x.anzahl,
-      lagerort: x.lagerort,
-      istCase: x.ist_case,
-      inhalt: x.inhalt,
-      notiz: x.notiz,
-      inventarnummern: x.inventarnummern,
-      geprueftAm: x.geprueft_am,
-    })),
+    // Natürlich sortiert: „XLR 2,5m“ vor „XLR 10m“
+    teile: (t.data ?? [])
+      .map((x) => ({
+        id: x.id,
+        name: x.name,
+        kategorie: x.kategorie,
+        anzahl: x.anzahl,
+        notiz: x.notiz,
+        geprueftAm: x.geprueft_am,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })),
     defekte: (df.data ?? []).map((x) => ({
       id: x.id,
       teilId: x.teil_id,

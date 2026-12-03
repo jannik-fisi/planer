@@ -33,7 +33,7 @@ const darfAnfragen = (v: Veranstaltung, d: Daten, ich: IchKurz) =>
 const vonText = (d: Daten, t: TechnikAnfrage, ich: IchKurz) =>
   t.angefragtVon ? (t.angefragtVon === ich.id ? 'dir' : personName(d, t.angefragtVon)) : t.angefragtVonGemeinde ? (d.gemeinden.get(t.angefragtVonGemeinde) ?? 'Gast') : '?'
 
-function Stufen({ status }: { status: TechnikAnfrage['status'] }) {
+export function Stufen({ status }: { status: TechnikAnfrage['status'] }) {
   const k = ['angefragt', 'angenommen', 'geplant'].indexOf(status)
   if (k < 0) return null
   return (
@@ -304,7 +304,8 @@ export function TechnikReiter({
         </form>
       )}
       {vorOrtKarte}
-      {(t.status === 'angenommen' || t.status === 'geplant') && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
+      {/* Schon bei „angefragt“ vormerken: zählt als belegt, wird bei Ablehnung wieder frei */}
+      {t.status !== 'abgelehnt' && grund === null && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
       {t.status === 'angenommen' && (
         <>
           <button className="btn wide" disabled={laeuft || !vorOrt.length} onClick={() => void los(() => anfrage({ status: 'geplant' }), 'Geplant. Alle Beteiligten sehen: Die Technik steht.', true)}>
@@ -380,7 +381,8 @@ export function technikHinweise(d: Daten, ich: IchKurz): TechnikHinweis[] {
 
 export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boolean; vorschlagDatum?: string | null; schliessen: () => void }) {
   const navigate = useNavigate()
-  const [f, setF] = useState({ titel: '', von: '', datum: '', ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3' })
+  const [f, setF] = useState({ titel: '', von: '', datum: '', ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3', gemeinde: '' })
+  const [gemeinden, setGemeinden] = useState<{ id: string; name: string }[]>([])
   const [fehler, setFehler] = useState('')
   const [laeuft, setLaeuft] = useState(false)
   const setze = (k: keyof typeof f) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
@@ -388,8 +390,15 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
 
   useEffect(() => {
     if (!offen) return
-    setF({ titel: '', von: '', datum: vorschlagDatum ?? plusTage(heute(), 21), ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3' })
+    setF({ titel: '', von: '', datum: vorschlagDatum ?? plusTage(heute(), 21), ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3', gemeinde: '' })
     setFehler('')
+    // Gemeinden zur Auswahl (gesperrte nicht)
+    void supabase
+      .from('gemeinden')
+      .select('id, name')
+      .eq('gesperrt', false)
+      .order('name')
+      .then(({ data }) => setGemeinden(data ?? []))
   }, [offen, vorschlagDatum])
 
   const absenden = async (e: FormEvent) => {
@@ -409,6 +418,7 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
       p_kontakt_name: f.name,
       p_kontakt_handy: f.handy,
       p_kontakt_email: f.email,
+      p_gemeinde: f.gemeinde || null,
     })
     setLaeuft(false)
     if (error || !data) return setFehler(fehlerText(error))
@@ -418,7 +428,7 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
         reiter: f.technik && !f.helfende ? 'technik' : 'aufgaben',
         meldung: f.helfende
           ? `Weitergeleitet. Alle sehen die Anfrage, bis ${anzahl} ${anzahl === 1 ? 'Person' : 'Leute'} dabei sind.`
-          : 'An die Technik weitergeleitet. Nur die Technik und du sehen die Anfrage.',
+          : `An die Technik weitergeleitet. Nur die Technik${f.gemeinde ? ', die Gemeinde' : ''} und du sehen die Anfrage.`,
       },
     })
   }
@@ -429,6 +439,33 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
         Für alles, was per WhatsApp, Mail oder im Gespräch von außen reinkommt.
       </p>
       <form className="form" style={{ padding: '8px 0 0' }} onSubmit={absenden} noValidate>
+        {gemeinden.length > 0 && (
+          <label>
+            Gemeinde
+            <select
+              value={f.gemeinde}
+              onChange={(e) => {
+                const g = gemeinden.find((x) => x.id === e.target.value)
+                const alt = gemeinden.find((x) => x.id === f.gemeinde)
+                // „Von wem?“ mit dem Namen vorausfüllen, solange dort nichts Eigenes steht
+                const von = g && (!f.von.trim() || f.von === alt?.name) ? g.name : !g && f.von === alt?.name ? '' : f.von
+                setF({ ...f, gemeinde: e.target.value, von })
+              }}
+            >
+              <option value="">Keine aus der Liste</option>
+              {gemeinden.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {f.gemeinde && (
+          <p className="meta" style={{ display: 'block', margin: 0 }}>
+            Die Gemeinde wird zur Anfrage eingeladen und sieht im Gast-Zugang, wie weit die Technik ist.
+          </p>
+        )}
         <label>
           Von wem?
           <input value={f.von} onChange={setze('von')} placeholder="z. B. Gemeinde Ost, per WhatsApp an Lena" maxLength={200} />
