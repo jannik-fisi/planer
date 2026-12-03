@@ -1057,6 +1057,43 @@ select test.pruefe(public.geraete_nicht_ich('hash-gustav') is null, 'Der Link gi
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Löschfrist (1 Jahr nach der Veranstaltung) und Protokoll-Kopie
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Löschfrist und Protokoll-Kopie'
+insert into public.veranstaltungen (id, titel, datum, art, sichtbarkeit) values
+  ('e3000000-0000-4000-8000-000000000050', 'T: Alte Anfrage', current_date - 400, 'anfrage', 'technik'),
+  ('e3000000-0000-4000-8000-000000000051', 'T: Junge Anfrage', current_date - 300, 'anfrage', 'technik');
+insert into public.ansprechpersonen (veranstaltung_id, name, email) values
+  ('e3000000-0000-4000-8000-000000000050', 'T Frau Alt', 'alt@test.invalid'),
+  ('e3000000-0000-4000-8000-000000000051', 'T Frau Jung', 'jung@test.invalid');
+insert into public.anfrage_mails (veranstaltung_id, art, text) values
+  ('e3000000-0000-4000-8000-000000000050', 'annahme', 'T: alte Mail'),
+  ('e3000000-0000-4000-8000-000000000051', 'annahme', 'T: junge Mail');
+insert into public.leih_protokolle (veranstaltung_id, art, name, unterschrift_pfad, teile_text, kopie_an) values
+  ('e3000000-0000-4000-8000-000000000050', 'ausgabe', 'T Alt', 'protokolle/alt.png', '1× Box', 'kopie@test.invalid'),
+  ('e3000000-0000-4000-8000-000000000051', 'ausgabe', 'T Jung', 'protokolle/jung.png', '1× Box', null);
+select test.als('Tim');
+select test.verboten($$insert into public.leih_protokolle (veranstaltung_id, art, name, unterschrift_pfad, teile_text, kopie_an)
+    values ('e3000000-0000-4000-8000-000000000051', 'rueckgabe', 'T Jung', 'protokolle/x.png', '1× Box', 'keine-adresse')$$,
+  'Kopie nur an eine gültige Mail-Adresse');
+select test.verboten('select privat.loeschfristen_anwenden()', 'Mitglieder lösen die Löschfrist nicht selbst aus');
+reset role;
+select test.als('server');
+select test.erlaubt('select privat.loeschfristen_anwenden()', 'Server wendet die Löschfrist an');
+reset role;
+select test.pruefe(not exists (select 1 from public.ansprechpersonen where veranstaltung_id = 'e3000000-0000-4000-8000-000000000050')
+                   and not exists (select 1 from public.anfrage_mails where veranstaltung_id = 'e3000000-0000-4000-8000-000000000050')
+                   and not exists (select 1 from public.leih_protokolle where veranstaltung_id = 'e3000000-0000-4000-8000-000000000050'),
+  'Nach über einem Jahr: Ansprechperson, Mails und Leih-Protokoll gelöscht');
+select test.pruefe(exists (select 1 from public.veranstaltungen where id = 'e3000000-0000-4000-8000-000000000050'),
+  '… die Veranstaltung selbst bleibt im Archiv');
+select test.pruefe(exists (select 1 from public.ansprechpersonen where veranstaltung_id = 'e3000000-0000-4000-8000-000000000051')
+                   and exists (select 1 from public.anfrage_mails where veranstaltung_id = 'e3000000-0000-4000-8000-000000000051')
+                   and exists (select 1 from public.leih_protokolle where veranstaltung_id = 'e3000000-0000-4000-8000-000000000051'),
+  'Jünger als ein Jahr: bleibt alles');
+
+-- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
 \echo

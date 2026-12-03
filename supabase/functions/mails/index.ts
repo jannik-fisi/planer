@@ -252,13 +252,17 @@ async function protokoll({ admin, ich }: Kontext, b: Record<string, unknown>) {
   if (typeof b.protokoll_id !== 'string') throw new Hinweis(400, 'Protokoll fehlt.')
   const { data: p, error } = await admin
     .from('leih_protokolle')
-    .select('id, veranstaltung_id, art, name, unterschrift_pfad, teile_text, erstellt_am')
+    .select('id, veranstaltung_id, art, name, unterschrift_pfad, teile_text, erstellt_am, kopie_an')
     .eq('id', b.protokoll_id)
     .maybeSingle()
   if (error) throw new Hinweis(500, 'Das Protokoll konnte nicht geladen werden.')
   if (!p) throw new Hinweis(404, 'Dieses Protokoll gibt es nicht (mehr).')
   const { v, kontakt } = await ladeAnfrage(admin, p.veranstaltung_id)
-  if (!kontakt?.email) return { gesendet: false, meldung: '' }
+  // Empfänger: Ansprechperson und (falls eingetragen) die unterschreibende Person – jede bekommt eine eigene Mail
+  const empfaenger: { email: string; name: string | null }[] = []
+  if (kontakt?.email) empfaenger.push({ email: kontakt.email, name: kontakt.name })
+  if (p.kopie_an && p.kopie_an.toLowerCase() !== kontakt?.email?.toLowerCase()) empfaenger.push({ email: p.kopie_an, name: p.name })
+  if (!empfaenger.length) return { gesendet: false, meldung: '' }
 
   const { count } = await admin
     .from('anfrage_mails')
@@ -301,18 +305,21 @@ async function protokoll({ admin, ich }: Kontext, b: Record<string, unknown>) {
       : beschaedigt.length
         ? `hat unterschrieben, dass alle Teile zurückgegeben wurden. ${beschaedigt.length === 1 ? 'Ein Teil kam' : `${beschaedigt.length} Teile kamen`} beschädigt zurück (siehe Liste). Die JuKi-Technik meldet sich dazu bei euch.`
         : 'hat unterschrieben, dass alle Teile vollständig und unbeschädigt zurückgegeben wurden. Damit ist die Leihe abgeschlossen. Danke!'
-  await senden({
-    an: kontakt.email,
-    betreff: p.art === 'ausgabe' ? `Leih-Protokoll (Ausgabe): ${v.titel}` : `Rückgabe bestätigt: ${v.titel}`,
-    text:
-      `${anrede(kontakt.name)}hier das Leih-Protokoll zur ${was} der Technik für „${v.titel}“ am ${datumLang(v.datum)}.\n\n` +
-      `${liste}\n\n` +
-      `${einzeilig(p.name)} ${ergebnis} Unterschrieben am ${uhrzeit(p.erstellt_am)} Uhr.` +
-      `${anhang ? ' Die Unterschrift hängt als Bild an.' : ''}\n\nBitte diese Mail als Nachweis aufbewahren.\n\nViele Grüße\nJuKi-Technik`,
-    anhang,
-  })
-  await vermerken(admin, v.id, 'protokoll', kurz, ich.id)
-  return { gesendet: true, meldung: `Das Protokoll geht per Mail an ${kontakt.name ?? kontakt.email}.` }
+  for (const e of empfaenger) {
+    await senden({
+      an: e.email,
+      betreff: p.art === 'ausgabe' ? `Leih-Protokoll (Ausgabe): ${v.titel}` : `Rückgabe bestätigt: ${v.titel}`,
+      text:
+        `${anrede(e.name)}hier das Leih-Protokoll zur ${was} der Technik für „${v.titel}“ am ${datumLang(v.datum)}.\n\n` +
+        `${liste}\n\n` +
+        `${einzeilig(p.name)} ${ergebnis} Unterschrieben am ${uhrzeit(p.erstellt_am)} Uhr.` +
+        `${anhang ? ' Die Unterschrift hängt als Bild an.' : ''}\n\nBitte diese Mail als Nachweis aufbewahren.\n\nViele Grüße\nJuKi-Technik`,
+      anhang,
+    })
+  }
+  const an = empfaenger.map((e) => e.name ?? e.email)
+  await vermerken(admin, v.id, 'protokoll', `${kurz}${empfaenger.length > 1 || !kontakt?.email ? ` (an ${an.join(' und ')})` : ''}`, ich.id)
+  return { gesendet: true, meldung: `Das Protokoll geht per Mail an ${an.join(' und ')}.` }
 }
 
 async function test({ admin, ich }: Kontext) {

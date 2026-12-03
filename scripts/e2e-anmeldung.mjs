@@ -332,12 +332,16 @@ const resE2e = await admin.from('reservierungen').insert([
   { veranstaltung_id: anfId, teil_id: tid('E2E Box'), anzahl: 2, raus: true, zurueck: true, beschaedigt: true },
 ])
 pruefe(!teileE2e.error && !resE2e.error, 'Teile verplant und zurückgegeben (eins beschädigt)', teileE2e.error?.message ?? resE2e.error?.message)
-const rprot = await admin.from('leih_protokolle').insert({ veranstaltung_id: anfId, art: 'rueckgabe', name: 'Frau Test', unterschrift_pfad: 'protokolle/e2e2.png', teile_text: '2× E2E Funkmikro, 2× E2E Box (1× beschädigt zurück)', erstellt_von: leitungPerson.data.id }).select('id').single()
+const rprot = await admin.from('leih_protokolle').insert({ veranstaltung_id: anfId, art: 'rueckgabe', name: 'Frau Test', unterschrift_pfad: 'protokolle/e2e2.png', teile_text: '2× E2E Funkmikro, 2× E2E Box (1× beschädigt zurück)', kopie_an: 'kopie-e2e@juki-test.invalid', erstellt_von: leitungPerson.data.id }).select('id').single()
 const rm = await mailsAufruf(leitung.sitzung, { aktion: 'protokoll', protokoll_id: rprot.data?.id })
 const rmMail = await warteAufMail(KONTAKT, 'Rückgabe bestätigt', 0)
 const rmText = rmMail ? await mailText(rmMail.ID) : ''
 pruefe(rm.status === 200 && rmText.includes('2× E2E Funkmikro – vollständig zurück') && rmText.includes('2× E2E Box – zurück, 1× beschädigt') && rmText.includes('beschädigt zurück (siehe Liste)'),
   'Rückgabe-Mail listet jedes Teil mit Zustand (vollständig / beschädigt)', rmText.slice(0, 600) || JSON.stringify(rm.body))
+const kopieMail = await warteAufMail('kopie-e2e@juki-test.invalid', 'Rückgabe bestätigt', 0)
+const kopieText = kopieMail ? await mailText(kopieMail.ID) : ''
+pruefe(!!kopieMail && kopieText.includes('Hallo Frau Test') && !kopieText.includes(KONTAKT),
+  'Kopie des Protokolls geht als eigene Mail an die unterschreibende Person', kopieText.slice(0, 300) || 'keine Kopie angekommen')
 
 const ablehnen = await leitung.c.from('technik_anfragen').update({ status: 'abgelehnt', ablehnungsgrund: 'An dem Tag ist alles verliehen.' }).eq('veranstaltung_id', anfId)
 const st3 = await mailsAufruf(leitung.sitzung, { aktion: 'status', veranstaltung_id: anfId })

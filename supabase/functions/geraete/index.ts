@@ -73,6 +73,8 @@ export function geraetName(ua: string | null | undefined): string {
   if (!u) return 'Unbekanntes Gerät'
   const system = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows'
     : /Macintosh|Mac OS X/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : ''
+  // Eingebauter Browser einer anderen App (Mail-App, Google-App, Instagram …)
+  if (/; wv\)|FBAN|FBAV|Instagram|GSA\/|Line\//.test(u)) return `${system || 'Handy'} · in einer anderen App`
   // Auf iPhone/iPad fehlt „Safari“, wenn die App vom Home-Bildschirm aus läuft
   if ((system === 'iPhone' || system === 'iPad') && !/Safari|CriOS|FxiOS|EdgiOS/.test(u)) return `JuKi-App auf dem ${system}`
   const browser = /EdgiOS|Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /OPR\/|Opera/.test(u) ? 'Opera'

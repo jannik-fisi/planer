@@ -5,7 +5,7 @@ import { istTest } from '../lib/config'
 import { Icon } from '../components/Icon'
 import { LogoMarke } from '../components/Bausteine'
 import { funktionsFehler } from '../lib/anmeldung'
-import { istIphoneImBrowser } from '../lib/geraete'
+import { imBrowserOeffnen, istIphoneImBrowser, miniBrowser } from '../lib/geraete'
 
 const WARTEZEIT = 60 // Sekunden bis zum nächsten Code (wie in Supabase eingestellt)
 
@@ -19,7 +19,10 @@ export function Anmelden() {
   const [warten, setWarten] = useState(0)
   const codeFeld = useRef<HTMLInputElement>(null)
   // iPhone im Browser: Die App auf dem Home-Bildschirm hat eine eigene Anmeldung → erst installieren
-  const [iphoneHinweis, setIphoneHinweis] = useState(istIphoneImBrowser)
+  // Eingebauter Browser einer anderen App (z. B. Link aus Gmail): eigene Anmeldung, kein Installieren möglich
+  const [mini, setMini] = useState(() => miniBrowser())
+  const [kopiert, setKopiert] = useState(false)
+  const [iphoneHinweis, setIphoneHinweis] = useState(() => !miniBrowser() && istIphoneImBrowser())
 
   const zumCode = (adresse: string, wartezeit: number) => {
     localStorage.setItem('juki-letzte-email', adresse)
@@ -137,12 +140,43 @@ export function Anmelden() {
         <div className="sub">{unterzeile}</div>
       </header>
       <main className="main">
-        {schritt === 'email' && (
+        {schritt === 'email' && !mini && !iphoneHinweis && (
           <div className="logo-gross">
             <img src={`${import.meta.env.BASE_URL}logo.png`} alt="Logo der JuKi Paulus" width={570} height={640} />
           </div>
         )}
-        {schritt === 'email' && iphoneHinweis && (
+        {mini && (
+          <div className="card note hinweis-iphone">
+            <b>Bitte im {mini.system === 'android' ? 'Chrome-Browser' : 'Safari-Browser'} öffnen</b>
+            <p style={{ margin: '6px 0 0' }}>
+              Du bist im eingebauten Browser von {mini.app}. Der hat eine <b>eigene Anmeldung</b>, und die App lässt sich von
+              hier nicht aufs Handy holen. Meldest du dich hier an, musst du es nachher nochmal tun.
+            </p>
+            <a className="btn wide" style={{ display: 'flex', justifyContent: 'center', textDecoration: 'none' }} href={imBrowserOeffnen(mini.system)}>
+              In {mini.system === 'android' ? 'Chrome' : 'Safari'} öffnen
+            </a>
+            <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+              Klappt nicht? {mini.system === 'android' ? 'Oben rechts auf ⋮ tippen → „In Chrome öffnen“ bzw. „Im Browser öffnen“.' : 'Unten rechts auf das Safari-Symbol (Kompass) oder ⋯ → „In Safari öffnen“ tippen.'}{' '}
+              Oder den Link kopieren und im Browser einfügen:
+            </p>
+            <button
+              type="button"
+              className="btn ghost wide"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(location.href)
+                  .then(() => setKopiert(true))
+                  .catch(() => setKopiert(false))
+              }}
+            >
+              {kopiert ? 'Link kopiert ✓' : 'Link kopieren'}
+            </button>
+            <button type="button" className="btn ghost wide" onClick={() => setMini(null)}>
+              Trotzdem hier anmelden
+            </button>
+          </div>
+        )}
+        {schritt === 'email' && !mini && iphoneHinweis && (
           <div className="card note hinweis-iphone">
             <b>Erst die App aufs iPhone holen</b>
             <p style={{ margin: '6px 0 0' }}>
@@ -158,6 +192,10 @@ export function Anmelden() {
               </li>
               <li>Die App auf dem Home-Bildschirm öffnen und <b>dort</b> anmelden</li>
             </ol>
+            <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+              Kein „Zum Home-Bildschirm“ zu finden? Dann bist du wahrscheinlich im Browser einer anderen App (z. B. Gmail): Tippe auf
+              das Safari-Symbol bzw. „In Safari öffnen“ und mach es dort.
+            </p>
             <button type="button" className="btn ghost wide" onClick={() => setIphoneHinweis(false)}>
               Trotzdem hier im Browser anmelden
             </button>
