@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon'
 import { UpdateHinweis } from '../components/UpdateHinweis'
 import { linkPruefen } from '../components/Dateien'
 import { GastTermineKarte } from '../components/Termine'
+import { Stufen } from '../components/Technik'
 import { KalenderKnopf, veranstaltungEintrag } from '../components/Kalender'
 import { personName, zustaendigName } from '../components/Veranstaltung'
 import { Status } from './Status'
@@ -138,6 +139,7 @@ function GastStart({ gast }: { gast: Gast }) {
 
 function VeranstaltungZeile({ v, d }: { v: Veranstaltung; d: Daten }) {
   const frei = d.aufgaben.filter((a) => a.veranstaltungId === v.id && !a.personId && !a.gemeindeId && !a.erledigtAm).length
+  const t = d.technik.get(v.id)
   return (
     <Link to={`/veranstaltungen/${v.id}`} className="row hint">
       <span className="grow">
@@ -146,6 +148,7 @@ function VeranstaltungZeile({ v, d }: { v: Veranstaltung; d: Daten }) {
           <span>{datumKurz(v.datum)}</span>
           <span>{v.ort}</span>
           {frei > 0 && tageBis(v.datum) >= 0 && <span className="chip acc">{frei} Aufgaben suchen noch jemanden</span>}
+          {t && tageBis(v.datum) >= 0 && <span className={`chip${t.status === 'geplant' ? ' grn' : t.status === 'abgelehnt' ? ' red' : ''}`}>Technik: {t.status}</span>}
         </span>
       </span>
     </Link>
@@ -257,6 +260,8 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
 
         <GastTermineKarte v={v} d={d} gemeindeId={gast.gemeindeId} ausfuehren={(p, ok) => void ausfuehren(p, ok)} />
 
+        <GastTechnikKarte v={v} d={d} />
+
         <h3>Aufgaben</h3>
         <div className="card">
           {aufgaben.map(zeile)}
@@ -358,6 +363,31 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
         }}
       />
       {meldung}
+    </>
+  )
+}
+
+/** Stand der Technik-Anfrage (die meisten Anfragen von außen kommen von Gemeinden) */
+function GastTechnikKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
+  const t = d.technik.get(v.id)
+  if (!t) return null
+  const vorOrt = d.vorOrt.filter((o) => o.veranstaltungId === v.id).map((o) => personName(d, o.personId))
+  const wer = t.zustaendigId ? personName(d, t.zustaendigId) : 'Die JuKi-Technik'
+  const text = {
+    angefragt: 'Die Anfrage liegt bei der JuKi-Technik. Sobald jemand sie annimmt, steht hier, wer sich kümmert.',
+    angenommen: `${wer} kümmert sich und meldet sich, falls noch etwas zu klären ist.`,
+    geplant: `Alles geplant. ${vorOrt.length ? `Vor Ort: ${vorOrt.join(', ')}.` : 'Die Technik ist am Tag da.'}`,
+    abgelehnt: `Leider klappt es diesmal nicht${t.ablehnungsgrund ? `: ${t.ablehnungsgrund}` : '.'}`,
+  }[t.status]
+  return (
+    <>
+      <h3>Technik</h3>
+      <div className="card note">
+        {t.status === 'abgelehnt' ? <b>Abgelehnt</b> : <Stufen status={t.status} />}
+        <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+          {text}
+        </p>
+      </div>
     </>
   )
 }

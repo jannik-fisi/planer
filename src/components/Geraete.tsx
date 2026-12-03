@@ -53,6 +53,7 @@ export function GeraeteTeil({
   const t = d.technik.get(v.id)
   const vorbei = tageBis(v.datum) < 0
   const geplant = t?.status === 'geplant'
+  const vorgemerkt = t?.status === 'angefragt'
   const leihgabe = v.art === 'anfrage' && geplant
 
   const ladeProtokolle = useCallback(async () => {
@@ -143,7 +144,9 @@ export function GeraeteTeil({
     ? `Übergabe: ${meine.filter((x) => x.r.raus).length} von ${meine.length} raus · ${meine.filter((x) => x.r.zurueck).length} zurück`
     : geplant
       ? `${stueck} Teile · ${meine.filter((x) => x.r.gepackt).length} von ${meine.length} gepackt`
-      : `${stueck} Teile geplant`
+      : vorgemerkt
+        ? `${stueck} Teile vorgemerkt`
+        : `${stueck} Teile geplant`
 
   const hat = (art: Protokoll['art']) => protokolle.some((p) => p.art === art)
   const naechstes: Protokoll['art'] | null = !hat('ausgabe') ? 'ausgabe' : !hat('rueckgabe') ? 'rueckgabe' : null
@@ -153,10 +156,10 @@ export function GeraeteTeil({
   return (
     <>
       <div className="tbar" style={{ margin: '14px 4px 8px' }}>
-        <span>{meine.length ? zusammenfassung : 'Noch keine Geräte geplant'}</span>
+        <span>{meine.length ? zusammenfassung : vorgemerkt ? 'Noch keine Geräte vorgemerkt' : 'Noch keine Geräte geplant'}</span>
         {!vorbei && (
           <button className="btn sm" onClick={() => setPlanen(true)}>
-            Technik planen
+            {vorgemerkt ? 'Geräte vormerken' : 'Technik planen'}
           </button>
         )}
       </div>
@@ -168,11 +171,11 @@ export function GeraeteTeil({
                 <span className="t">
                   {x.r.anzahl}× {x.teil.name}
                 </span>
-                <div className="meta">
-                  {x.teil.lagerort && <span>{x.teil.lagerort}</span>}
-                  {x.teil.inhalt && <span>{x.teil.inhalt}</span>}
-                  {x.r.beschaedigt && <span className="chip red">beschädigt zurück</span>}
-                </div>
+                {x.r.beschaedigt && (
+                  <div className="meta">
+                    <span className="chip red">beschädigt zurück</span>
+                  </div>
+                )}
               </div>
             )
             if (leihgabe)
@@ -231,6 +234,11 @@ export function GeraeteTeil({
             )
           })}
         </div>
+      )}
+      {vorgemerkt && (
+        <p className="meta hinweis-text">
+          Vorgemerkte Geräte sind für diesen Tag schon geblockt. Wird die Anfrage abgelehnt, sind sie wieder frei.
+        </p>
       )}
       {!geplant && meine.length > 0 && (
         <p className="meta hinweis-text">

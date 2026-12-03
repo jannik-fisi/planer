@@ -670,6 +670,32 @@ select test.verboten($$select public.anfrage_eintragen('T: Gast', 'X', current_d
   'Gast kann keine Anfrage über diesen Weg eintragen');
 reset role;
 
+-- Gemeinde aus der Liste: steht als „angefragt von“ dran und wird eingeladen
+update public.gemeinden set gesperrt = false where name = 'Test-Gemeinde Nord';
+select test.als('Mia');
+select test.erlaubt($$insert into test.merk select 'anfrage-nord', public.anfrage_eintragen(
+    'T: Gemeindefest Nord', 'Gemeinde Nord, per Mail', current_date + 47, '', 'Zwei Boxen und ein Mikro',
+    true, null, null, null, null, 'e2000000-0000-4000-8000-000000000001')$$,
+  'Mitglied trägt eine Anfrage für eine Gemeinde aus der Liste ein');
+select test.verboten($$select public.anfrage_eintragen('T: Süd', 'Süd', current_date + 47, '', 'Etwas', true, null,
+    null, null, null, 'e2000000-0000-4000-8000-000000000002')$$,
+  'Gesperrte Gemeinde kann man nicht wählen');
+reset role;
+select test.pruefe((select t.angefragt_von_gemeinde::text || '/' || coalesce(t.angefragt_von_person::text, '-') from public.technik_anfragen t
+                    join test.merk m on m.id = t.veranstaltung_id where m.name = 'anfrage-nord') = 'e2000000-0000-4000-8000-000000000001/-',
+  'Technik-Anfrage ist „angefragt von“ der Gemeinde');
+select test.als('Nord');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'anfrage-nord'$$) = 1
+               and test.anzahl($$select * from public.technik_anfragen t join test.merk m on m.id = t.veranstaltung_id where m.name = 'anfrage-nord'$$) = 1,
+  'Die Gemeinde ist eingeladen und sieht ihre Anfrage samt Technik-Stand');
+select test.pruefe(test.anzahl($$select * from public.ansprechpersonen a join test.merk m on m.id = a.veranstaltung_id$$) = 0,
+  'Die Gemeinde sieht keine Ansprechpersonen');
+reset role;
+select test.als('Noah');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen v join test.merk m on m.id = v.id where m.name = 'anfrage-nord'$$) = 0,
+  'Andere Mitglieder sehen die Technik-Anfrage der Gemeinde nicht');
+reset role;
+
 -- ---------------------------------------------------------------------------
 -- Etappe 5b-1: Inventur und Fotos von Defekten
 -- ---------------------------------------------------------------------------
@@ -962,25 +988,25 @@ select test.verboten('select * from public.termine', 'Ohne Anmeldung sieht man k
 reset role;
 
 -- ---------------------------------------------------------------------------
--- Bestand-Import: mehrere Teile auf einmal, Inventarnummern
+-- Bestand-Import: mehrere Teile auf einmal (nur Name, Kategorie, Anzahl)
 -- ---------------------------------------------------------------------------
 \echo
 \echo '— Bestand-Import'
 update public.personen set ist_leitung = true where id = 'e1000000-0000-4000-8000-000000000001';
 select test.als('Leitung');
-select test.erlaubt($$insert into public.teile (name, kategorie, anzahl, lagerort, inventarnummern) values
-    ('T: XLR 1m', 'Kabel', 5, 'Lager', '60001–60005'), ('T: XLR 10m', 'Kabel', 30, 'Lager', '63001, 64002–64030')$$,
-  'Leitung importiert mehrere Teile auf einmal, mit Inventarnummern');
+select test.erlaubt($$insert into public.teile (name, kategorie, anzahl) values
+    ('T: XLR 1m', 'Kabel', 5), ('T: XLR 10m', 'Kabel', 30)$$,
+  'Leitung importiert mehrere Teile auf einmal');
 reset role;
 select test.als('Tim');
-select test.erlaubt($$update public.teile set inventarnummern = '63001–63030' where name = 'T: XLR 10m'$$,
-  'Technik korrigiert Inventarnummern');
-select test.verboten($$insert into public.teile (name, inventarnummern) values ('T: Zu lang', repeat('1', 1001))$$,
-  'Inventarnummern höchstens 1000 Zeichen');
+select test.erlaubt($$update public.teile set anzahl = 29, notiz = 'Eins fehlt seit dem Sommer' where name = 'T: XLR 10m'$$,
+  'Technik korrigiert Anzahl und Notiz');
+select test.verboten($$insert into public.teile (name, anzahl) values (repeat('x', 121), 1)$$,
+  'Name höchstens 120 Zeichen');
 reset role;
 select test.als('Mia');
-select test.pruefe(test.anzahl($$select * from public.teile where inventarnummern is not null$$) = 0,
-  'Mitglieder sehen keinen Bestand (auch keine Inventarnummern)');
+select test.pruefe(test.anzahl($$select * from public.teile where name like 'T: XLR%'$$) = 0,
+  'Mitglieder sehen keinen Bestand');
 reset role;
 
 -- ---------------------------------------------------------------------------
