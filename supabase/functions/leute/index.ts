@@ -151,9 +151,11 @@ async function findeKonto(admin: SupabaseClient, email: string): Promise<string 
 // Aktionen
 // ---------------------------------------------------------------------------
 
-type Kontext = { admin: SupabaseClient; nutzer: SupabaseClient; ichId: string }
+type Kontext = { admin: SupabaseClient; nutzer: SupabaseClient; ichId: string; ichTechnik: boolean }
 
-async function einladen({ admin, ichId }: Kontext, b: Record<string, unknown>) {
+async function einladen({ admin, ichId, ichTechnik }: Kontext, b: Record<string, unknown>) {
+  // Technik-Rolle vergibt nur, wer selbst Leitung + Technik ist (Owner, 03.12.2026)
+  if (b.ist_technik === true && !ichTechnik) throw new Hinweis(403, 'Die Technik-Rolle vergibt nur, wer Leitung und Technik ist.')
   const name = text(b.name, 'einen Namen', 60)
   const email = text(b.email, 'eine E-Mail-Adresse', 200).toLowerCase()
   if (!EMAIL.test(email)) throw new Hinweis(400, 'Die E-Mail-Adresse sieht nicht richtig aus.')
@@ -295,7 +297,7 @@ Deno.serve(async (req) => {
     // Wer bin ich? Über die eigene Anmeldung lesen (Rechte-Regeln), unabhängig vom geheimen Schlüssel
     const { data: ich, error: ichFehler } = await nutzer
       .from('personen')
-      .select('id, ist_leitung, entfernt_am')
+      .select('id, ist_leitung, ist_technik, entfernt_am')
       .eq('auth_user_id', wer.user.id)
       .maybeSingle()
     if (ichFehler) {
@@ -315,7 +317,7 @@ Deno.serve(async (req) => {
     const aktion = aktionen[String(body.aktion)]
     if (!aktion) throw new Hinweis(400, 'Unbekannte Aktion.')
 
-    return antwort(200, { ok: true, ...(await aktion({ admin, nutzer, ichId: ich.id }, body)) })
+    return antwort(200, { ok: true, ...(await aktion({ admin, nutzer, ichId: ich.id, ichTechnik: ich.ist_technik === true }, body)) })
   } catch (e) {
     if (e instanceof Hinweis) return antwort(e.status, { fehler: e.message })
     console.error(e)

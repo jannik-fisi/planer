@@ -27,12 +27,12 @@ export function Technik() {
   const [meldung, zeigeMeldung] = useMeldung()
   if (!ich) return null
 
-  if (!ich.istTechnik && !ich.istLeitung) {
+  if (!ich.istTechnik) {
     return (
       <>
         <Kopf titel="Technik" />
         <main className="main">
-          <div className="card empty">Diese Seite ist für die Technik und die Leitung.</div>
+          <div className="card empty">Diese Seite ist für die Technik. Den Stand einer Technik-Anfrage siehst du in der Veranstaltung im Reiter Technik.</div>
         </main>
       </>
     )

@@ -81,7 +81,7 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
                 {m.personId ? ` · ${m.personId === ich.id ? 'du' : personName(d, m.personId)}` : ''}
               </span>
               <p>{m.text}</p>
-              {m.art === 'antwort' && (m.personId === ich.id || ich.istLeitung) && (
+              {m.art === 'antwort' && (m.personId === ich.id || ich.istTechnik) && (
                 <button className="btn sm ghost" disabled={laeuft} onClick={() => void loeschen(m.id)}>
                   Entfernen
                 </button>

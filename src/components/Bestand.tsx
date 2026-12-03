@@ -41,6 +41,7 @@ export function BestandAnsicht({
   const [laeuft, setLaeuft] = useState(false)
   const [abbrechen, setAbbrechen] = useState(false)
   const [importieren, setImportieren] = useState(false)
+  const [abweichungFuer, setAbweichungFuer] = useState<string | null>(null)
   const inv = b.inventur
   const h = heute()
 
@@ -48,7 +49,7 @@ export function BestandAnsicht({
     const q = suche.trim().toLowerCase()
     return b.teile.filter(
       (t) =>
-        (filter === 'Alle' || (filter === 'Defekt' ? offeneDefekte(b, t.id) > 0 : t.kategorie === filter)) &&
+        (filter === 'Alle' || (filter === 'Defekt' ? offeneDefekte(b, t.id) > 0 || t.fehlt > 0 : t.kategorie === filter)) &&
         (!q || `${t.name} ${t.notiz ?? ''}`.toLowerCase().includes(q)),
     )
   }, [b, suche, filter])
@@ -58,6 +59,25 @@ export function BestandAnsicht({
     const { error } = await aktion()
     setLaeuft(false)
     await geaendert(error ? fehlerText(error) : ok)
+  }
+
+  // Abschließen: fehlende Stücke merkt sich die Datenbank; danach bekommt die Technik Bescheid
+  const abschliessen = async () => {
+    if (!inv) return
+    setLaeuft(true)
+    const { error } = await supabase.from('inventuren').update({ abgeschlossen_am: new Date().toISOString(), abgeschlossen_von: ich.id }).eq('id', inv.id)
+    if (error) {
+      setLaeuft(false)
+      return geaendert(fehlerText(error))
+    }
+    let text = `Inventur abgeschlossen: ${inv.geprueft.size} von ${b.teile.length} geprüft.${inv.geprueft.size < b.teile.length ? ' Die übrigen behalten ihr altes Prüfdatum.' : ''}`
+    if (inv.abweichung.size) {
+      const r = await supabase.functions.invoke('erinnerungen', { body: { aktion: 'inventur', inventur: inv.id } })
+      text += ` ${inv.abweichung.size} ${inv.abweichung.size === 1 ? 'Teil stimmt' : 'Teile stimmen'} nicht – fehlende Stücke sind für neue Planungen gesperrt.`
+      text += r.error ? ' Die Nachricht an die Technik konnte nicht verschickt werden.' : ' Die betroffene Technik hat eine Nachricht bekommen.'
+    }
+    setLaeuft(false)
+    await geaendert(text)
   }
 
   const naechste = (t: Teil) =>
@@ -77,7 +97,7 @@ export function BestandAnsicht({
             <i style={{ width: `${b.teile.length ? Math.round((inv.geprueft.size / b.teile.length) * 100) : 0}%` }} />
           </span>
           <p className="meta" style={{ display: 'block' }}>
-            Gestartet {datumKurz(inv.gestartetAm)} · Teile abhaken, wenn sie da und in Ordnung sind. Alle aus der Technik können mithelfen.
+            Gestartet {datumKurz(inv.gestartetAm)} · Bei jedem Teil „Passt“ oder „Stimmt nicht“ antippen. Alle aus der Technik können mithelfen.
           </p>
           {abbrechen ? (
             <div className="bestaetigen">
@@ -96,12 +116,7 @@ export function BestandAnsicht({
               <button
                 className="btn"
                 disabled={laeuft}
-                onClick={() =>
-                  void ausfuehren(
-                    () => supabase.from('inventuren').update({ abgeschlossen_am: new Date().toISOString(), abgeschlossen_von: ich.id }).eq('id', inv.id),
-                    `Inventur abgeschlossen: ${inv.geprueft.size} von ${b.teile.length} geprüft.${inv.geprueft.size < b.teile.length ? ' Die übrigen behalten ihr altes Prüfdatum.' : ''}`,
-                  )
-                }
+                onClick={() => void abschliessen()}
               >
                 Abschließen
               </button>
@@ -119,7 +134,7 @@ export function BestandAnsicht({
           <button className="btn ghost" disabled={laeuft} onClick={() => void ausfuehren(() => supabase.from('inventuren').insert({}), 'Inventur gestartet. Jetzt die Teile abhaken.')}>
             Inventur starten
           </button>
-          {ich.istLeitung && (
+          {ich.istTechnik && (
             <button className="btn ghost" style={{ gridColumn: '1 / -1' }} onClick={() => setImportieren(true)}>
               Aus Tabelle importieren (CSV)
             </button>
@@ -127,7 +142,7 @@ export function BestandAnsicht({
         </div>
       )}
 
-      <input type="search" value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen, z. B. Mikro, XLR oder Inventarnummer" aria-label="Technik suchen" style={{ marginBottom: 10 }} />
+      <input type="search" value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen, z. B. Mikro, XLR oder Stativ" aria-label="Technik suchen" style={{ marginBottom: 10 }} />
       <div className="chips" role="toolbar" aria-label="Kategorie">
         {FILTER.map((f) => (
           <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -141,6 +156,7 @@ export function BestandAnsicht({
           const kaputt = offeneDefekte(b, t.id)
           const n = naechste(t)
           const geprueft = inv?.geprueft.has(t.id)
+          const abw = inv?.abweichung.get(t.id)
           return (
             <div className="row" key={t.id}>
               <button className="tbtn" onClick={() => setTeilId(t.id)}>
@@ -148,6 +164,7 @@ export function BestandAnsicht({
                 <span className="meta">
                   <span>{t.anzahl} Stück</span>
                   {kaputt > 0 && <span className="chip red">{kaputt >= t.anzahl ? 'defekt' : `${kaputt} defekt`}</span>}
+                  {t.fehlt > 0 && <span className="chip org">{t.fehlt} {t.fehlt === 1 ? 'fehlt' : 'fehlen'}</span>}
                   {n && (
                     <span className="chip">
                       {datumKurz(n.datum)}: {n.anzahl}× verplant
@@ -157,27 +174,42 @@ export function BestandAnsicht({
                 </span>
               </button>
               {inv ? (
-                <div className="tog">
-                  <button
-                    className={geprueft ? 'on' : ''}
-                    aria-pressed={!!geprueft}
-                    disabled={laeuft}
-                    onClick={() =>
-                      void ausfuehren(
-                        () =>
-                          geprueft
-                            ? supabase.from('inventur_pruefungen').delete().eq('inventur_id', inv.id).eq('teil_id', t.id)
-                            : supabase.from('inventur_pruefungen').insert({ inventur_id: inv.id, teil_id: t.id }),
-                        '',
-                      )
-                    }
-                  >
-                    {geprueft ? 'Geprüft' : 'Prüfen'}
-                  </button>
+                <div className="tog" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                  {geprueft ? (
+                    // Antippen nimmt die Prüfung zurück
+                    <button
+                      className={abw ? 'warn' : 'on'}
+                      aria-pressed
+                      disabled={laeuft}
+                      title={abw?.grund ?? undefined}
+                      onClick={() => void ausfuehren(() => supabase.from('inventur_pruefungen').delete().eq('inventur_id', inv.id).eq('teil_id', t.id), '')}
+                    >
+                      {abw ? `${abw.gefunden} von ${t.anzahl}` : 'Passt'}
+                    </button>
+                  ) : (
+                    <>
+                      <button disabled={laeuft} onClick={() => void ausfuehren(() => supabase.from('inventur_pruefungen').insert({ inventur_id: inv.id, teil_id: t.id }), '')}>
+                        Passt
+                      </button>
+                      <button disabled={laeuft} onClick={() => setAbweichungFuer(t.id)}>
+                        Stimmt nicht
+                      </button>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="tog" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                   {kaputt < t.anzahl && <button onClick={() => setDefektFuer(t.id)}>Defekt melden</button>}
+                  {t.fehlt > 0 && (
+                    <button
+                      disabled={laeuft}
+                      onClick={() =>
+                        void ausfuehren(() => supabase.from('teile').update({ fehlt: 0 }).eq('id', t.id), `${t.name}: alles wieder da und einsatzbereit.`)
+                      }
+                    >
+                      Gefunden
+                    </button>
+                  )}
                   {kaputt > 0 && (
                     <button
                       disabled={laeuft}
@@ -217,13 +249,24 @@ export function BestandAnsicht({
           await geaendert(text)
         }}
       />
-      {ich.istLeitung && (
+      {ich.istTechnik && (
         <ImportSheet
           offen={importieren}
           b={b}
           schliessen={() => setImportieren(false)}
           fertig={async (text) => {
             setImportieren(false)
+            await geaendert(text)
+          }}
+        />
+      )}
+      {inv && (
+        <AbweichungSheet
+          teil={b.teile.find((t) => t.id === abweichungFuer) ?? null}
+          inventurId={inv.id}
+          schliessen={() => setAbweichungFuer(null)}
+          fertig={async (text) => {
+            setAbweichungFuer(null)
             await geaendert(text)
           }}
         />
@@ -241,8 +284,7 @@ export function BestandAnsicht({
   )
 }
 
-/** Steckt eine gesuchte Nummer in einem Bereich wie „64002–64030“? */
-/** Bild aus dem privaten Speicher (Defekt-Foto, Unterschrift): kurzlebiger Link, nur für Technik und Leitung */
+/** Bild aus dem privaten Speicher (Defekt-Foto, Unterschrift): kurzlebiger Link, nur für die Technik */
 export function Foto({ pfad, alt = 'Foto vom Defekt', klasse = 'foto' }: { pfad: string; alt?: string; klasse?: string }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
@@ -410,7 +452,7 @@ function TeilSheet({
 
       <div className="form" style={{ padding: '12px 0 0' }}>
         {teil &&
-          (ich.istLeitung ? (
+          (ich.istTechnik ? (
             loeschen ? (
               <div className="bestaetigen">
                 {teil.name} wirklich löschen? Auch Defekt-Meldungen und Verplanungen dieses Teils sind dann weg.
@@ -430,7 +472,7 @@ function TeilSheet({
             )
           ) : (
             <p className="meta" style={{ margin: 0 }}>
-              Löschen kann nur die Leitung.
+              Löschen kann nur die Technik.
             </p>
           ))}
         <button className="btn ghost" onClick={schliessen}>
@@ -514,6 +556,75 @@ function DefektSheet({ teil, b, schliessen, fertig }: { teil: Teil | null; b: Be
         {fehler && <p className="fehler" role="alert">{fehler}</p>}
         <button className="btn no" disabled={laeuft}>
           {laeuft ? 'Wird gemeldet …' : '1× als defekt melden'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+/** Inventur: „Stimmt nicht“ – wie viele wurden gefunden, und warum fehlt etwas? */
+function AbweichungSheet({
+  teil,
+  inventurId,
+  schliessen,
+  fertig,
+}: {
+  teil: Teil | null
+  inventurId: string
+  schliessen: () => void
+  fertig: (text: string) => Promise<void>
+}) {
+  const [gefunden, setGefunden] = useState('')
+  const [grund, setGrund] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+
+  useEffect(() => {
+    setGefunden(teil ? String(Math.max(teil.anzahl - 1, 0)) : '')
+    setGrund('')
+    setFehler('')
+  }, [teil?.id, teil?.anzahl])
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!teil) return
+    const n = Number(gefunden)
+    if (!/^\d+$/.test(gefunden.trim()) || n >= teil.anzahl) return setFehler(`Bitte eine Zahl von 0 bis ${teil.anzahl - 1} eingeben. Sind alle da, nimm „Passt“.`)
+    setLaeuft(true)
+    const { error } = await supabase
+      .from('inventur_pruefungen')
+      .insert({ inventur_id: inventurId, teil_id: teil.id, gefunden: n, grund: grund.trim() || null })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await fertig(`${teil.name}: ${n} von ${teil.anzahl} gefunden. Zählt erst beim Abschließen der Inventur.`)
+  }
+
+  return (
+    <Sheet titel="Stimmt nicht" offen={!!teil} schliessen={schliessen}>
+      {teil && (
+        <p className="meta" style={{ display: 'block' }}>
+          {teil.name} · laut Bestand {teil.anzahl} Stück
+        </p>
+      )}
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern} noValidate>
+        <label>
+          Wie viele hast du gefunden?
+          <input inputMode="numeric" value={gefunden} onChange={(e) => setGefunden(e.target.value)} />
+        </label>
+        <label>
+          Grund (freiwillig)
+          <textarea rows={2} value={grund} onChange={(e) => setGrund(e.target.value)} maxLength={500} placeholder="z. B. seit dem Gemeindefest verliehen, nicht auffindbar" />
+        </label>
+        <p className="meta" style={{ display: 'block', margin: 0 }}>
+          Fehlende Stücke bleiben in bestehenden Planungen drin, sind für neue aber nicht mehr frei. Wer eine kommende Veranstaltung
+          mit diesem Teil betreut, bekommt nach dem Abschließen eine Nachricht. Taucht etwas wieder auf: „Gefunden“ antippen.
+        </p>
+        {fehler && <p className="fehler" role="alert">{fehler}</p>}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird gespeichert …' : 'Speichern'}
         </button>
         <button type="button" className="btn ghost" onClick={schliessen}>
           Abbrechen

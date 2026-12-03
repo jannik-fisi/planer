@@ -606,7 +606,7 @@ function BearbeitenSheet({ offen, v, d, ich, schliessen, fertig }: SheetProps & 
             Sichtbar für
             <select value={sicht} onChange={(e) => setSicht(e.target.value as Sichtbarkeit)}>
               {(Object.keys(SICHTBARKEIT) as Sichtbarkeit[])
-                .filter((k) => k !== 'technik' || ich.istTechnik || ich.istLeitung || v.sichtbarkeit === 'technik')
+                .filter((k) => k !== 'technik' || ich.istTechnik || v.sichtbarkeit === 'technik')
                 .map((k) => (
                   <option key={k} value={k}>
                     {SICHTBARKEIT[k]}

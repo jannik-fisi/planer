@@ -256,9 +256,7 @@ export function TechnikReiter({
         {karte}
         {vorOrtKarte}
         {info && <p className="meta hinweis-text">{info}</p>}
-        {/* Die Leitung sieht und plant die Geräte auch ohne Technik-Rolle */}
-        {ich.istLeitung && (t.status === 'angenommen' || t.status === 'geplant') && <GeraeteTeil v={v} d={d} ich={ich} geaendert={geaendert} />}
-        {ich.istLeitung && <MailVerlauf v={v} d={d} ich={ich} meldung={geaendert} />}
+        {/* Seit Paket 2: Geräte, Packliste und Mails nur für die Technik – auch nicht für die Leitung */}
       </>
     )
   }

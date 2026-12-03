@@ -26,6 +26,9 @@ const ROLLEN: [Rolle, string][] = [
 const rolleVon = (p: { istLeitung: boolean; istTechnik: boolean }): Rolle =>
   p.istLeitung && p.istTechnik ? 'beides' : p.istLeitung ? 'leitung' : p.istTechnik ? 'technik' : 'mitglied'
 const flags = (r: Rolle) => ({ ist_leitung: r === 'leitung' || r === 'beides', ist_technik: r === 'technik' || r === 'beides' })
+/** Technik-Rolle vergeben/wegnehmen darf nur, wer Leitung + Technik ist (prüft auch die Datenbank) */
+const rollenFuer = (technikVergeben: boolean, istTechnik: boolean) =>
+  technikVergeben ? ROLLEN : ROLLEN.filter(([r]) => flags(r).ist_technik === istTechnik)
 
 async function aufruf(aktion: string, daten: Record<string, unknown>): Promise<{ ok: true; meldung: string } | { ok: false; fehler: string }> {
   const { data, error } = await supabase.functions.invoke('leute', { body: { aktion, ...daten } })
@@ -149,7 +152,7 @@ export function Mitglieder() {
       }}
       style={{ width: 'auto' }}
     >
-      {ROLLEN.map(([k, l]) => (
+      {rollenFuer(ich.istLeitung && ich.istTechnik, p.istTechnik).map(([k, l]) => (
         <option key={k} value={k}>
           {l}
         </option>
@@ -246,10 +249,14 @@ export function Mitglieder() {
             <b>Mitglied:</b> sieht Veranstaltungen für alle und alles, wo es eine Aufgabe hat. Kann Aufgaben übernehmen
             und Technik anfragen.
             <br />
-            <b>Technik:</b> zusätzlich Kalender und Lager, nimmt Anfragen an, plant und trägt sich für Einsätze ein.
+            <b>Technik:</b> zusätzlich Kalender und Bestand, nimmt Anfragen an, plant Geräte, Leihgaben und Inventur
+            und trägt sich für Einsätze ein.
             <br />
-            <b>Leitung:</b> sieht alles, lädt Leute ein, vergibt Rollen und darf Lager-Teile löschen. Es muss immer
-            mindestens eine Leitung geben.
+            <b>Leitung:</b> sieht alle Veranstaltungen, verwaltet Veranstaltungen, Mitglieder und Gemeinden und vergibt
+            die Leitung-Rolle. Technik planen nur Techniker; bei Technik sieht die Leitung nur den Stand.
+            <br />
+            <b>Leitung &amp; Technik:</b> darf beides und als Einzige die Technik-Rolle vergeben. Es muss immer
+            mindestens eine Leitung und eine Person mit Leitung &amp; Technik geben.
           </p>
         </details>
 
@@ -257,6 +264,7 @@ export function Mitglieder() {
       </main>
 
       <EinladenSheet
+        technikVergeben={ich.istLeitung && ich.istTechnik}
         offen={sheet}
         schliessen={() => setSheet(false)}
         fertig={async (text) => {
@@ -346,7 +354,17 @@ function BearbeitenSheet({ person, schliessen, fertig }: { person: Person | null
   )
 }
 
-function EinladenSheet({ offen, schliessen, fertig }: { offen: boolean; schliessen: () => void; fertig: (meldung: string) => Promise<void> }) {
+function EinladenSheet({
+  offen,
+  schliessen,
+  fertig,
+  technikVergeben,
+}: {
+  offen: boolean
+  schliessen: () => void
+  fertig: (meldung: string) => Promise<void>
+  technikVergeben: boolean
+}) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [rolle, setRolle] = useState<Rolle>('mitglied')
@@ -404,7 +422,7 @@ function EinladenSheet({ offen, schliessen, fertig }: { offen: boolean; schliess
         <label>
           Rolle
           <select value={rolle} onChange={(e) => setRolle(e.target.value as Rolle)}>
-            {ROLLEN.map(([k, l]) => (
+            {(technikVergeben ? ROLLEN : rollenFuer(false, false)).map(([k, l]) => (
               <option key={k} value={k}>
                 {l}
               </option>

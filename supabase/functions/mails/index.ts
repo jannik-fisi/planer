@@ -377,11 +377,12 @@ Deno.serve(async (req) => {
       console.error('mails: eigene Person nicht lesbar', ichFehler)
       throw new Hinweis(500, 'Deine Rolle konnte nicht geprüft werden. Bitte später nochmal versuchen.')
     }
-    if (!ich || ich.entfernt_am || !(ich.ist_leitung || ich.ist_technik)) throw new Hinweis(403, 'Das dürfen nur Technik und Leitung.')
-
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
     const aktion = aktionen[String(body.aktion)]
     if (!aktion) throw new Hinweis(400, 'Unbekannte Aktion.')
+    // Mails an Ansprechpersonen: nur Technik (seit 04.12.2026). Probe-Mail: Leitung (prüft „test“ selbst).
+    const darf = body.aktion === 'test' ? ich?.ist_leitung : ich?.ist_technik
+    if (!ich || ich.entfernt_am || !darf) throw new Hinweis(403, body.aktion === 'test' ? 'Das darf nur die Leitung.' : 'Das darf nur die Technik.')
 
     return antwort(200, { ok: true, ...(await aktion({ admin, ich }, body)) })
   } catch (e) {
