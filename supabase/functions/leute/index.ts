@@ -44,7 +44,6 @@ console.log(`leute: geheimer Schl√ºssel aus ${geheim.quelle} (${art(GEHEIM)}), √
 
 // Nur von hier aus darf die Funktion aufgerufen werden (App-Adressen)
 const ERLAUBT = [
-  'https://jannik-fisi.github.io',
   'https://juki-paulus.github.io',
   'http://localhost:5173',
   'http://127.0.0.1:5173',

@@ -40,10 +40,10 @@ const SMTP = {
   absender: Deno.env.get('SMTP_ABSENDER') || Deno.env.get('SMTP_USER') || '',
 }
 
-const ERLAUBT = ['https://jannik-fisi.github.io', 'https://juki-paulus.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173']
+const ERLAUBT = ['https://juki-paulus.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173']
 // Adresse der App für den Link in der Mail: trägt „erinnerungen“ ein, sobald die App sie aufruft
 // (Erinnerungen einschalten/testen). Bis dahin die bisherige Adresse.
-const APP_STANDARD = 'https://jannik-fisi.github.io/planer/'
+const APP_STANDARD = 'https://juki-paulus.github.io/planer/'
 
 class Hinweis extends Error {
   constructor(public status: number, message: string) { super(message) }

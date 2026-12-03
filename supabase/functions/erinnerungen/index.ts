@@ -38,10 +38,10 @@ const nurApikey: typeof fetch = (eingabe, init = {}) => {
   return fetch(eingabe, { ...init, headers: kopf })
 }
 
-const ERLAUBT = ['https://jannik-fisi.github.io', 'https://juki-paulus.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173']
+const ERLAUBT = ['https://juki-paulus.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173']
 // Pfad der App (für Links in den Benachrichtigungen) und Kontakt für die Push-Dienste
 const APP_PFAD = '/planer/'
-const KONTAKT = 'https://jannik-fisi.github.io/planer/'
+const KONTAKT = 'https://juki-paulus.github.io/planer/'
 
 class Hinweis extends Error {
   constructor(public status: number, message: string) {

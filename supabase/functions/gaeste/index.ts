@@ -30,7 +30,6 @@ const nurApikey: typeof fetch = (eingabe, init = {}) => {
 }
 
 const ERLAUBT = [
-  'https://jannik-fisi.github.io',
   'https://juki-paulus.github.io',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
