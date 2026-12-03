@@ -147,6 +147,7 @@ export function BestandAnsicht({
                 <span className="t">{t.name}</span>
                 <span className="meta">
                   <span>{t.anzahl} Stück</span>
+                  {t.notiz && <span>{t.notiz.length > 40 ? `${t.notiz.slice(0, 40)} …` : t.notiz}</span>}
                   {kaputt > 0 && <span className="chip red">{kaputt >= t.anzahl ? 'defekt' : `${kaputt} defekt`}</span>}
                   {n && (
                     <span className="chip">

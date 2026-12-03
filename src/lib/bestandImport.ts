@@ -83,10 +83,11 @@ const SPALTEN = {
 /** Kategorie aus Abschnitt und Name raten (lässt sich in der Vorschau ändern) */
 export function kategorieRaten(text: string): ImportKategorie {
   const t = text.toLowerCase()
-  if (/xlr|dmx|klinke|kabel|schuko|verteiler|strom|s-link|trommel|cee|hdmi|vga|usb|adapter|mehrfach/.test(t)) return 'Kabel'
+  // Reihenfolge zählt: „Kabelmikrofone“ ist Ton, „LED Bar … DMX“ ist Licht, „XLR 1m“ ist Kabel
   if (/beamer|leinwand|kamera|video|monitor|fernseh|tv\b/.test(t)) return 'Video'
-  if (/licht|moving|scheinwerfer|\bpar\b|led|nebel|hazer|strahler|fluter|spot/.test(t)) return 'Licht'
-  if (/mikro|mic|mischpult|pult|box|lautsprecher|di-box|funk|headset|in-ear|subwoofer|verstärker/.test(t)) return 'Ton'
+  if (/licht|moving|scheinwerfer|\bpar\b|pars\b|led|nebel|hazer|fogger|strahler|fluter|spot|verfolger|traverse|stufenlinse|dmx-technik|wireless/.test(t)) return 'Licht'
+  if (/mikro|mic\b|mischpult|lautsprecher|box|di-box|funk|headset|in-ear|subwoofer|verstärker|amp\b|stagebox|multicore|snake/.test(t)) return 'Ton'
+  if (/xlr|dmx|klinke|kabel|schuko|verteiler|strom|s-link|trommel|cee|hdmi|vga|usb|adapter|mehrfach/.test(t)) return 'Kabel'
   return 'Sonstiges'
 }
 
@@ -131,8 +132,11 @@ export function bestandAusCsv(text: string): ImportErgebnis {
     }
     const anzahlText = zelle(z, sAnzahl).replace(/\s/g, '')
     const anzahl = /^\d+$/.test(anzahlText) ? Number(anzahlText) : null
-    // „1m“ unter „XLR“ wird „XLR 1m“; eigene Namen („Klinke Mono“) bleiben, wie sie sind
-    const voll = abschnitt && !ALLGEMEIN.test(abschnitt) && /^\d/.test(name) ? `${abschnitt} ${name}` : name
+    // „1m“ unter „XLR“ wird „XLR 1m“; eigene Namen („Klinke Mono“, „2m Traverse“ unter „Traverse“) bleiben, wie sie sind
+    const voll =
+      abschnitt && !ALLGEMEIN.test(abschnitt) && /^\d/.test(name) && !name.toLowerCase().includes(abschnitt.toLowerCase())
+        ? `${abschnitt} ${name}`
+        : name
     roh.push({ name: voll.replace(/\s+/g, ' '), abschnitt, anzahl, kat: zelle(z, sKat), nr })
   })
 
@@ -158,11 +162,15 @@ export function bestandAusCsv(text: string): ImportErgebnis {
   const positionen: ImportPosition[] = [...gruppen.values()].map((g) => {
     const h: string[] = []
     const erste = g[0]
-    // Anzahl: eine Zeile pro Stück – oder eine einzelne Zeile mit Anzahl
+    // Anzahl: Steht in allen Zeilen dieselbe Zahl, ist das die Gesamtzahl (z. B. 5 Zeilen mit je einem
+    // Paar Mikrofone, Anzahl 10). Sonst zählt jede Zeile als ein Stück.
     let anzahl = g.length
-    if (g.length === 1 && erste.anzahl && erste.anzahl > 1) anzahl = erste.anzahl
     const angaben = [...new Set(g.map((r) => r.anzahl).filter((x): x is number => x !== null))]
-    if (g.length > 1 && angaben.length && !(angaben.length === 1 && angaben[0] === g.length)) {
+    const alleGleich = angaben.length === 1 && g.every((r) => r.anzahl === angaben[0])
+    if (alleGleich && angaben[0] > 0) {
+      anzahl = angaben[0]
+      if (g.length > 1 && anzahl !== g.length) h.push(`${g.length} Zeilen, in der Spalte „Anzahl“ steht ${anzahl}. Übernommen: ${anzahl}.`)
+    } else if (g.length > 1 && angaben.length) {
       h.push(`In der Spalte „Anzahl“ steht ${angaben.join(' bzw. ')}, es sind aber ${g.length} Zeilen. Übernommen: ${g.length}.`)
     }
     const katSpalte = (['Ton', 'Licht', 'Video', 'Kabel', 'Sonstiges'] as const).find((k) => k.toLowerCase() === erste.kat.toLowerCase())
