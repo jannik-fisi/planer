@@ -29,7 +29,7 @@ Daten liegen geschützt in Supabase. Geheime Werte stehen nie im Code.
    – GitHub blockiert dann Uploads, in denen ein geheimer Schlüssel steckt
 3. Danach gilt: **Merge auf `main`** → der Ablauf „Veröffentlichen“ baut die App und stellt sie online
    (ca. 1–2 Minuten, Fortschritt unter dem Reiter **Actions**)
-4. Adresse: `https://jannik-fisi.github.io/planer/` (nach dem Umzug in die Organisation: `https://juki-paulus.github.io/planer/`)
+4. Adresse: `https://juki-paulus.github.io/planer/`
 5. In der App ⓘ oben rechts öffnen → alle Punkte sollten grün sein
 
 ## Ordner

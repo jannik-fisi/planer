@@ -51,7 +51,6 @@ const ABSENDER_NAME = 'JuKi Planer'
 const FUSS = '\n\n--\nDiese Mail kommt aus dem JuKi Planer der Jugendkirche JuKi Paulus.'
 
 const ERLAUBT = [
-  'https://jannik-fisi.github.io',
   'https://juki-paulus.github.io',
   'http://localhost:5173',
   'http://127.0.0.1:5173',

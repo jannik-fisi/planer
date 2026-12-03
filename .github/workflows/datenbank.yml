@@ -152,7 +152,7 @@ jobs:
       - name: Anmelde-Einstellungen und Mail-Vorlagen eintragen
         env:
           # Adresse ergibt sich aus dem Konto bzw. der Organisation, der das Repository gehört
-          # (jannik-fisi → jannik-fisi.github.io, nach dem Umzug juki-paulus → juki-paulus.github.io)
+          # (juki-paulus → juki-paulus.github.io)
           OWNER: ${{ github.repository_owner }}
         run: |
           export APP_URL="https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/planer/"
