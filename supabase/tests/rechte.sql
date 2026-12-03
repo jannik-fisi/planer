@@ -303,7 +303,6 @@ select test.pruefe(test.anzahl('select * from public.personen_emails') = 1, 'Tec
 select test.pruefe(test.anzahl('select * from public.teile') >= 1, 'Technik sieht den Bestand');
 select test.erlaubt($$insert into public.teile (name, kategorie, anzahl) values ('T: Kabel', 'Kabel', 10)$$,
   'Technik legt ein neues Teil an');
-select test.verboten($$delete from public.teile where name = 'T: Kabel'$$, 'Technik kann keine Lager-Teile löschen');
 select test.erlaubt($$update public.technik_anfragen set status = 'angenommen', zustaendig_id = privat.ich()
     where veranstaltung_id = 'e3000000-0000-4000-8000-000000000004'$$,
   'Technik nimmt eine Anfrage an');

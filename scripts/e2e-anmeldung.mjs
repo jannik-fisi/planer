@@ -186,8 +186,12 @@ const lenaAendert = await leute(lena.sitzung, { aktion: 'aendern', person_id: le
 pruefe(lenaAendert.status === 403, 'Ein Mitglied kann niemanden umbenennen', `Status ${lenaAendert.status}`)
 
 console.log('— Erneut senden und zurückziehen')
+// Technik-Rolle vergibt nur Leitung + Technik (Paket 2)
+const nurLeitung = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Noah', email: NOAH, ist_technik: true })
+pruefe(nurLeitung.status === 403, 'Reine Leitung kann niemanden mit Technik-Rolle einladen', `Status ${nurLeitung.status}`)
+await admin.from('personen').update({ ist_technik: true }).eq('id', leitungPerson.data.id)
 const noah = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Noah', email: NOAH, ist_technik: true })
-pruefe(noah.status === 200, 'Leitung lädt Noah (Technik) ein', JSON.stringify(noah.body))
+pruefe(noah.status === 200, 'Leitung + Technik lädt Noah (Technik) ein', JSON.stringify(noah.body))
 await warteAufMail(NOAH, 'eingeladen', 0)
 const nochmal = await leute(leitung.sitzung, { aktion: 'erneut_senden', person_id: noah.body.person_id })
 pruefe(nochmal.status === 200 && !!(await warteAufMail(NOAH, 'eingeladen', 1)), 'Einladung an Noah geht ein zweites Mal raus', JSON.stringify(nochmal.body))
