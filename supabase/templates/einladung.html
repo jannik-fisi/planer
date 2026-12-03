@@ -8,21 +8,25 @@
       <p style="margin:0 0 16px">
         Du bist zum <b>JuKi Planer</b> eingeladen, der App der JuKi Paulus für Veranstaltungen, Aufgaben und Technik.
       </p>
-      <p style="margin:0 0 8px"><b>So geht's:</b></p>
-      <ol style="margin:0 0 18px;padding-left:20px">
-        <li style="margin-bottom:6px">Öffne die App auf deinem Handy (Knopf unten).</li>
-        <li style="margin-bottom:6px">Gib diese E-Mail-Adresse ein: <b>{{ .Email }}</b></li>
+      <p style="margin:0 0 8px"><b>So geht's (am besten in dieser Reihenfolge):</b></p>
+      <ol style="margin:0 0 14px;padding-left:20px">
+        <li style="margin-bottom:6px">Öffne den Link unten auf deinem Handy.</li>
+        <li style="margin-bottom:6px"><b>Hol dir zuerst die App auf den Home-Bildschirm</b>:<br>
+          iPhone: in Safari unten auf <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b><br>
+          Android: in Chrome oben rechts ⋮ → <b>„App installieren“</b> bzw. „Zum Startbildschirm hinzufügen“</li>
+        <li style="margin-bottom:6px">Öffne die App vom Home-Bildschirm und gib diese E-Mail-Adresse ein: <b>{{ .Email }}</b></li>
         <li>Du bekommst einen 6-stelligen Code per Mail. Den tippst du ein, fertig.</li>
       </ol>
+      <p style="margin:0 0 18px;font-size:14px">
+        Warum zuerst installieren? Auf dem iPhone hat die App auf dem Home-Bildschirm eine eigene Anmeldung. Wer sich erst
+        im Browser anmeldet, muss es in der App nochmal tun.
+      </p>
       <p style="margin:0 0 18px">
         <a href="{{ .SiteURL }}" style="display:inline-block;background:#186f90;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:12px">JuKi Planer öffnen</a>
       </p>
       <p style="margin:0 0 18px;font-size:13px;color:#5d6d78;word-break:break-all">
         Knopf geht nicht? Diese Adresse im Browser öffnen:<br>
         <a href="{{ .SiteURL }}" style="color:#186f90">{{ .SiteURL }}</a>
-      </p>
-      <p style="margin:0 0 12px;font-size:14px">
-        Tipp: Über „Teilen → Zum Home-Bildschirm“ (iPhone) bzw. „App installieren“ (Android) hast du die App immer griffbereit.
       </p>
       <p style="margin:0;font-size:13px;color:#5d6d78">
         Du hast damit nichts zu tun? Dann ignorier diese Mail einfach.
