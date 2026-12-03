@@ -292,7 +292,7 @@ insert into public.anfrage_mails (id, veranstaltung_id, art, text, person_id, er
 on conflict do nothing;
 
 insert into public.reservierungen (veranstaltung_id, teil_id, anzahl, gepackt)
-select pg_temp.k('va/' || va), x.id, anzahl, coalesce(gepackt, false)
+select pg_temp.k('va/' || t.va), x.id, t.anzahl, coalesce(t.gepackt, false)
 from (values
   ('e2', 'XLR 10m', 12, true), ('e2', 'XLR 6m', 6, null), ('e2', 'DMX 5m', 8, null), ('e2', 'DMX 10m', 4, null),
   ('e2', 'Schuko 2,5mm 10m', 3, true), ('e2', 'Schuko 2,5mm 3er Verteiler', 3, null), ('e2', 'Klinke Mono', 2, null),
