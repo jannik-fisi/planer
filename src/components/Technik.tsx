@@ -467,7 +467,7 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
           <input type="email" inputMode="email" autoCapitalize="off" value={f.email} onChange={setze('email')} placeholder="name@gemeinde.de" autoComplete="off" />
         </label>
         <p className="meta" style={{ display: 'block', margin: 0 }}>
-          Die Kontaktdaten sehen nur die Technik, die Leitung und du.
+          Die Kontaktdaten sehen nur die Technik, die Leitung und du. Sie werden 1 Jahr nach der Veranstaltung automatisch gelöscht.
         </p>
         <label className="cb">
           <input type="checkbox" checked={f.technik} onChange={setze('technik')} /> Technik wird gebraucht (geht an die Technik)
@@ -550,7 +550,7 @@ export function KontaktSheet({
     <Sheet titel="Ansprechperson" offen={offen} schliessen={schliessen}>
       <p className="meta" style={{ display: 'block' }}>
         Sehen nur die Technik, die Leitung, wer die Anfrage eingetragen hat und die Veranstaltungsleitung. Alles leer lassen löscht die
-        Kontaktdaten.
+        Kontaktdaten. 1 Jahr nach der Veranstaltung werden sie automatisch gelöscht.
       </p>
       <form className="form" style={{ padding: '8px 0 0' }} onSubmit={speichern} noValidate>
         <label>

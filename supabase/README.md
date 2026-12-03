@@ -41,6 +41,7 @@ Geheime Werte dafür liegen nur in GitHub (Settings → Secrets and variables �
 | `functions/kalender` | Kalender-Datei (.ics) mit Erinnerungen aus den Angaben im Link – ohne Anmeldung, liest keine Datenbank, speichert nichts |
 | `migrations/…_meine_geraete.sql` | „Meine Geräte“ (`meine_geraete`, `geraet_abmelden`), Warnmail bei neuer Anmeldung (Auslöser an `auth.sessions` → `privat.anmeldungen`, pg_cron jede Minute → Funktion `geraete`), Push-Abos gehören zur Anmeldung |
 | `functions/geraete` | Warnmail „Neue Anmeldung“ und „Das war ich nicht“ (alle Geräte abmelden) |
+| `migrations/…_loeschfrist_protokoll_kopie.sql` | Löschfrist: Ansprechpersonen, Mailverlauf und Leih-Protokolle 1 Jahr nach der Veranstaltung (pg_cron jede Nacht); `leih_protokolle.kopie_an` für eine Protokoll-Kopie |
 | `templates/` | Deutsche Mail-Vorlagen (Code, Einladung) |
 
 ## Wer darf was? (Kurzfassung der Rechte-Regeln)

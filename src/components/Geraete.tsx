@@ -435,6 +435,7 @@ function ProtokollSheet({
   fertig: (text: string) => Promise<void>
 }) {
   const [name, setName] = useState('')
+  const [kopie, setKopie] = useState('')
   const [fehler, setFehler] = useState('')
   const [laeuft, setLaeuft] = useState(false)
   const [gezeichnet, setGezeichnet] = useState(false)
@@ -462,6 +463,7 @@ function ProtokollSheet({
   useEffect(() => {
     if (!art) return
     setName(d.ansprechpersonen.get(v.id)?.name ?? '')
+    setKopie('')
     setFehler('')
     // erst zeichnen, wenn das Fenster sichtbar ist und seine Größe hat
     requestAnimationFrame(() => requestAnimationFrame(leeren))
@@ -511,6 +513,8 @@ function ProtokollSheet({
     if (!art) return
     if (!name.trim()) return setFehler('Bitte den Namen eintragen.')
     if (!gezeichnet) return setFehler('Bitte im Feld unterschreiben.')
+    const kopieAn = kopie.trim().toLowerCase()
+    if (kopieAn && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(kopieAn)) return setFehler('Die Mail-Adresse für die Kopie sieht nicht richtig aus.')
     setLaeuft(true)
     const blob = await new Promise<Blob | null>((ok) => flaeche.current!.toBlob(ok, 'image/png'))
     if (!blob) {
@@ -525,15 +529,15 @@ function ProtokollSheet({
     }
     const { data, error } = await supabase
       .from('leih_protokolle')
-      .insert({ veranstaltung_id: v.id, art, name: name.trim(), unterschrift_pfad: pfad, teile_text: teileText })
+      .insert({ veranstaltung_id: v.id, art, name: name.trim(), unterschrift_pfad: pfad, teile_text: teileText, kopie_an: kopieAn || null })
       .select('id')
       .single()
     if (error || !data) {
       setLaeuft(false)
       return setFehler(fehlerText(error))
     }
-    // Das Protokoll geht automatisch per Mail an die Ansprechperson (falls eine Adresse eingetragen ist)
-    const m = d.ansprechpersonen.get(v.id)?.email ? await mailSchicken({ aktion: 'protokoll', protokoll_id: data.id }) : null
+    // Das Protokoll geht automatisch per Mail an die Ansprechperson und ggf. als Kopie an die unterschreibende Person
+    const m = d.ansprechpersonen.get(v.id)?.email || kopieAn ? await mailSchicken({ aktion: 'protokoll', protokoll_id: data.id }) : null
     setLaeuft(false)
     await fertig(mitMail(`${art === 'ausgabe' ? 'Ausgabe' : 'Rückgabe'} unterschrieben und gespeichert.`, m))
   }
@@ -563,7 +567,23 @@ function ProtokollSheet({
         <p className="meta" style={{ margin: 0 }}>
           {kontakt?.email
             ? `Als Nachweis geht das Protokoll danach per Mail an ${kontakt.name || kontakt.email} (${kontakt.email}).`
-            : 'Bei der Ansprechperson ist keine E-Mail eingetragen, darum geht keine Mail raus. Wer einen Nachweis per Mail möchte: vorher oben bei der Anfrage die Ansprechperson ergänzen.'}
+            : 'Bei der Ansprechperson ist keine E-Mail eingetragen. Wer einen Nachweis per Mail möchte, trägt unten eine Adresse ein.'}
+        </p>
+        <label>
+          Kopie per Mail an (freiwillig)
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            value={kopie}
+            onChange={(e) => setKopie(e.target.value)}
+            placeholder={`z. B. die Adresse von ${name.trim() || 'der unterschreibenden Person'}`}
+            maxLength={200}
+          />
+        </label>
+        <p className="meta" style={{ margin: 0 }}>
+          Für die unterschreibende Person, wenn sie nicht die Ansprechperson ist. Die Adresse und das Protokoll werden 1 Jahr nach
+          der Veranstaltung automatisch gelöscht.
         </p>
         {fehler && (
           <p className="fehler" role="alert">
