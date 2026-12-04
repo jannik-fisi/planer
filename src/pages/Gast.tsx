@@ -1,7 +1,7 @@
 // Gast-Zugang einer Gemeinde: sieht nur Veranstaltungen, zu denen die Gemeinde eingeladen ist.
 // Dort: Aufgaben übernehmen, abhaken und abgeben, kommentieren, Datei-Links hinzufügen.
 // Was erlaubt ist, entscheiden die Rechte-Regeln der Datenbank (privat.meine_gemeinde()).
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { Avatar, LogoMarke, Sheet, useMeldung } from '../components/Bausteine'
 import { Icon } from '../components/Icon'
@@ -83,6 +83,7 @@ function GastStart({ gast }: { gast: Gast }) {
   const kommend = alle.filter((v) => tageBis(v.datum) >= 0)
   const vorbei = alle.filter((v) => tageBis(v.datum) < 0).reverse()
   const offen = d ? d.aufgaben.filter((a) => a.gemeindeId === gast.gemeindeId && !a.erledigtAm) : []
+  const [soGehts, setSoGehts] = useState(() => !gemerkt(SO_GEHTS))
 
   return (
     <>
@@ -90,6 +91,14 @@ function GastStart({ gast }: { gast: Gast }) {
       <main className="main">
         {fehler && <div className="card note">Die Daten konnten nicht geladen werden. Bist du online?</div>}
         {!d && !fehler && <div className="card empty">Wird geladen …</div>}
+        {d && soGehts && (
+          <SoGehtsKarte
+            verstanden={() => {
+              merken(SO_GEHTS)
+              setSoGehts(false)
+            }}
+          />
+        )}
         {d && (
           <>
             {offen.length > 0 && (
@@ -130,10 +139,76 @@ function GastStart({ gast }: { gast: Gast }) {
                 </div>
               </>
             )}
+            {!soGehts && (
+              <p className="meta" style={{ display: 'block', textAlign: 'center', marginTop: 16 }}>
+                <button className="btn sm ghost" onClick={() => setSoGehts(true)}>
+                  So geht's
+                </button>
+              </p>
+            )}
           </>
         )}
       </main>
     </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// „So geht's“ – kurze Einführung beim ersten Anmelden (nur Gemeinden, Owner 03.12.)
+// ---------------------------------------------------------------------------
+
+const SO_GEHTS = 'juki-gast-so-gehts'
+// Browser-Speicher kann fehlen oder gesperrt sein → dann erscheint die Karte eben wieder
+const gemerkt = (k: string) => {
+  try {
+    return localStorage.getItem(k) === '1'
+  } catch {
+    return false
+  }
+}
+const merken = (k: string) => {
+  try {
+    localStorage.setItem(k, '1')
+  } catch {
+    /* egal */
+  }
+}
+const installiert = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
+
+function SoGehtsKarte({ verstanden }: { verstanden: () => void }) {
+  const punkte: [string, ReactNode][] = [
+    ['Aufgabe übernehmen', <>Veranstaltung antippen, bei einer offenen Aufgabe auf <b>„Übernehmen“</b>. Ist sie erledigt: abhaken.</>],
+    ['Termin zusagen', <>Bei Proben und Treffen auf <b>„Wir sind dabei“</b> tippen, dann weiß die JuKi Bescheid.</>],
+    ['Fragen stellen', <>Aufgabe antippen und einen <b>Kommentar</b> schreiben. So sehen alle Beteiligten die Antwort.</>],
+  ]
+  if (!installiert())
+    punkte.push([
+      'App aufs Handy legen',
+      iPhone() ? (
+        <>
+          Unten auf <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b>. Danach die App von dort öffnen und mit eurem Code anmelden.
+        </>
+      ) : (
+        <>
+          Oben rechts auf <b>⋮</b> → <b>„App installieren“</b>. Dann habt ihr den JuKi Planer wie eine normale App.
+        </>
+      ),
+    ])
+  return (
+    <div className="card note" role="region" aria-label="So geht's">
+      <b>So geht's</b>
+      <ol style={{ margin: '8px 0 12px', paddingLeft: 20 }}>
+        {punkte.map(([titel, text]) => (
+          <li key={titel} style={{ marginBottom: 6 }}>
+            <b>{titel}:</b> {text}
+          </li>
+        ))}
+      </ol>
+      <button className="btn" onClick={verstanden}>
+        Verstanden
+      </button>
+    </div>
   )
 }
 

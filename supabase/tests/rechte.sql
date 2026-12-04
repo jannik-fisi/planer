@@ -1209,6 +1209,42 @@ select test.als('Leitung');
 select test.verboten($$update public.teile set fehlt = 0$$, 'Leitung ohne Technik ändert den Bestand nicht');
 reset role;
 
+-- ---------------------------------------------------------------------------
+-- Paket 3a: „Ich helfe mit“ bei Aufgaben
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Ich helfe mit'
+select set_config('request.jwt.claims', '', true);
+insert into public.aufgaben (id, veranstaltung_id, titel, person_id, faellig_am) values
+  ('e7000000-0000-4000-8000-000000000003', 'e7000000-0000-4000-8000-000000000002', 'T: Deko', 'e1000000-0000-4000-8000-000000000004', current_date + 10),
+  ('e7000000-0000-4000-8000-000000000004', 'e7000000-0000-4000-8000-000000000002', 'T: Erledigt', null, current_date + 10);
+update public.aufgaben set erledigt_am = now() where id = 'e7000000-0000-4000-8000-000000000004';
+
+select test.als('Noah');
+select test.erlaubt($$insert into public.aufgabe_helfende (aufgabe_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000003', privat.ich())$$, 'Mitglied hilft bei einer Aufgabe mit');
+select test.verboten($$insert into public.aufgabe_helfende (aufgabe_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000003', 'e1000000-0000-4000-8000-000000000002')$$, 'Andere kann man nicht als Helfende eintragen');
+select test.verboten($$insert into public.aufgabe_helfende (aufgabe_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000004', privat.ich())$$, 'Bei erledigten Aufgaben hilft man nicht mehr mit');
+select test.pruefe(test.anzahl($$select * from public.aufgabe_helfende where aufgabe_id = 'e7000000-0000-4000-8000-000000000003'$$) = 1,
+  'Helfende sehen ihren Eintrag');
+select test.erlaubt($$delete from public.aufgabe_helfende where aufgabe_id = 'e7000000-0000-4000-8000-000000000003' and person_id = privat.ich()$$,
+  'Helfende tragen sich selbst wieder aus');
+select test.erlaubt($$insert into public.aufgabe_helfende (aufgabe_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000003', privat.ich())$$, 'Und wieder ein');
+reset role;
+select test.als('Mia');
+select test.verboten($$insert into public.aufgabe_helfende (aufgabe_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000003', privat.ich())$$, 'Die verantwortliche Person ist nicht zusätzlich Helfende');
+select test.pruefe(test.anzahl($$select * from public.aufgabe_helfende where aufgabe_id = 'e7000000-0000-4000-8000-000000000003'$$) = 1,
+  'Verantwortliche sieht, wer mithilft');
+reset role;
+select set_config('request.jwt.claims', '', true);
+update public.aufgaben set person_id = 'e1000000-0000-4000-8000-000000000006' where id = 'e7000000-0000-4000-8000-000000000003';
+select test.pruefe(test.anzahl($$select * from public.aufgabe_helfende where aufgabe_id = 'e7000000-0000-4000-8000-000000000003'$$) = 0,
+  'Wer übernimmt, steht nicht mehr zusätzlich als Helfende drin');
+
 \echo
 do $$
 declare n int; f text;

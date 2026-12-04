@@ -117,6 +117,8 @@ export function AufgabeZeile({
   const meins = a.personId === ich.id
   const frei = !a.personId && !a.gemeindeId
   const kommentare = d.kommentarAnzahl.get(a.id) ?? 0
+  const helfende = d.aufgabeHelfende.get(a.id) ?? []
+  const ichHelfe = helfende.includes(ich.id)
   return (
     <div className={`row${a.erledigtAm ? ' done' : ''}`}>
       <button
@@ -132,6 +134,11 @@ export function AufgabeZeile({
         <span className="t">{a.titel}</span>
         <span className="meta">
           {!frei && <span>{meins ? 'Du' : zustaendigName(d, a)}</span>}
+          {ichHelfe ? (
+            <span className="chip acc">Du hilfst mit</span>
+          ) : (
+            helfende.length > 0 && <span>+{helfende.length} {helfende.length === 1 ? 'hilft' : 'helfen'} mit</span>
+          )}
           {!a.erledigtAm && <span className={`chip ${faelligFarbe(a.faelligAm)}`}>{faelligText(a.faelligAm)}</span>}
           {kommentare > 0 && (
             <span className="chip">
@@ -201,6 +208,20 @@ export function AufgabeSheet({
   }, [aufgabe?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!aufgabe || !v) return <Sheet titel="Aufgabe" offen={false} schliessen={schliessen}>{null}</Sheet>
+
+  const helfende = d.aufgabeHelfende.get(aufgabe.id) ?? []
+  const ichHelfe = helfende.includes(ich.id)
+  // „Ich helfe mit“: zusätzlich zur verantwortlichen Person; Erinnerungen bekommt nur sie
+  const helfen = async (an: boolean) => {
+    setLaeuft(true)
+    setFehler('')
+    const { error } = an
+      ? await supabase.from('aufgabe_helfende').insert({ aufgabe_id: aufgabe.id, person_id: ich.id })
+      : await supabase.from('aufgabe_helfende').delete().eq('aufgabe_id', aufgabe.id).eq('person_id', ich.id)
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await fertig(an ? 'Danke! Du hilfst mit. Die Aufgabe steht jetzt bei „Meine Aufgaben“.' : 'Du hilfst hier nicht mehr mit.')
+  }
 
   // offenLassen: beim Verteilen in der Sitzung bleibt das Fenster offen (Person und Deadline nacheinander ändern)
   const aendern = async (werte: Record<string, unknown>, ok: string, offenLassen = false) => {
@@ -318,6 +339,11 @@ export function AufgabeSheet({
         </p>
       )}
 
+      {helfende.length > 0 && (
+        <p className="meta" style={{ display: 'block' }}>
+          Helfen mit: {helfende.map((p) => (p === ich.id ? 'du' : personName(d, p))).join(', ')}
+        </p>
+      )}
       {hinweis && (
         <p className="meta" role="status" style={{ display: 'block', color: 'var(--grn)', fontWeight: 600 }}>
           ✓ {hinweis}
@@ -332,6 +358,11 @@ export function AufgabeSheet({
         {(meins || verwalten) && (
           <button className="btn ghost" disabled={laeuft} onClick={() => void aendern({ erledigt_am: aufgabe.erledigtAm ? null : new Date().toISOString() }, aufgabe.erledigtAm ? 'Wieder offen.' : 'Erledigt. Super!')}>
             {aufgabe.erledigtAm ? 'Wieder öffnen' : 'Erledigt'}
+          </button>
+        )}
+        {!meins && !aufgabe.erledigtAm && (
+          <button className="btn ghost" disabled={laeuft} onClick={() => void helfen(!ichHelfe)}>
+            {ichHelfe ? 'Ich helfe nicht mehr mit' : 'Ich helfe mit'}
           </button>
         )}
         {meins && !verwalten && !aufgabe.erledigtAm && (
