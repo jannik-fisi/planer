@@ -17,6 +17,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
+import { einzeilig, MailFehler, mailEingerichtet, mailSenden } from '../_shared/postausgang.ts'
 
 const URL = Deno.env.get('SUPABASE_URL')!
 
@@ -108,10 +109,19 @@ type Nachricht = { titel: string; text: string; url: string; tag: string }
 type Ergebnis = { gesendet: number; fehlgeschlagen: number; ohneGeraet: number }
 
 async function anPersonen(admin: SupabaseClient, personen: string[], n: Nachricht, erg: Ergebnis) {
-  if (!personen.length) return
-  const { data: abos, error } = await admin.from('push_abos').select('id, person_id, endpoint, p256dh, auth').in('person_id', personen)
+  await anEmpfaenger(admin, 'person_id', personen, n, erg)
+}
+
+/** Gast-Zugänge: an alle Geräte der Gemeinde */
+async function anGemeinden(admin: SupabaseClient, gemeinden: string[], n: Nachricht, erg: Ergebnis) {
+  await anEmpfaenger(admin, 'gemeinde_id', gemeinden, n, erg)
+}
+
+async function anEmpfaenger(admin: SupabaseClient, spalte: 'person_id' | 'gemeinde_id', ids: string[], n: Nachricht, erg: Ergebnis) {
+  if (!ids.length) return
+  const { data: abos, error } = await admin.from('push_abos').select('id, person_id, gemeinde_id, endpoint, p256dh, auth').in(spalte, ids)
   if (error) throw error
-  for (const p of personen) if (!(abos ?? []).some((a) => a.person_id === p)) erg.ohneGeraet++
+  for (const p of ids) if (!(abos ?? []).some((a) => a[spalte] === p)) erg.ohneGeraet++
   for (const a of abos ?? []) {
     try {
       await webpush.sendNotification(
@@ -143,6 +153,92 @@ async function nochNicht(admin: SupabaseClient, art: string, bezug: string, pers
     .select('person_id')
   if (error) throw error
   return (data ?? []).map((x) => x.person_id)
+}
+
+// ---------------------------------------------------------------------------
+// Neuer Kommentar: sofort Bescheid geben (Paket 3b)
+// ---------------------------------------------------------------------------
+
+/**
+ * Wer bekommt Bescheid?
+ *  • Veranstaltungsleitung und die zuständige Person der Aufgabe
+ *  • alle, die bei dieser Aufgabe schon kommentiert haben (damit Rückfragen ankommen)
+ *  • Gemeinden (zuständig oder schon kommentiert): Push an den Gast-Zugang und Mail an die Kontakt-Adresse
+ * Nie die Person oder Gemeinde, die geschrieben hat. Jeder Kommentar nur einmal (benachrichtigt_am).
+ */
+async function kommentarMelden(admin: SupabaseClient, kommentarId: string) {
+  // Atomar „als benachrichtigt markieren“ – ein zweiter Aufruf findet nichts mehr
+  const { data: k, error } = await admin
+    .from('kommentare')
+    .update({ benachrichtigt_am: new Date().toISOString() })
+    .eq('id', kommentarId)
+    .is('benachrichtigt_am', null)
+    .gte('erstellt_am', new Date(Date.now() - 24 * 3600e3).toISOString())
+    .select('id, aufgabe_id, person_id, gemeinde_id, text')
+    .maybeSingle()
+  if (error) throw error
+  const erg: Ergebnis & { mails: number } = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0, mails: 0 }
+  if (!k) return { ...erg, uebersprungen: 'schon gemeldet oder zu alt' }
+
+  const { data: a } = await admin
+    .from('aufgaben')
+    .select('id, titel, person_id, gemeinde_id, veranstaltung_id, veranstaltungen(titel, datum, leitung_id)')
+    .eq('id', k.aufgabe_id)
+    .single()
+  if (!a) return erg
+  const v = (Array.isArray(a.veranstaltungen) ? a.veranstaltungen[0] : a.veranstaltungen) as { titel: string; datum: string; leitung_id: string | null }
+
+  const { data: frueher } = await admin.from('kommentare').select('person_id, gemeinde_id').eq('aufgabe_id', a.id).neq('id', k.id)
+  const personen = new Set<string>([v.leitung_id, a.person_id, ...(frueher ?? []).map((x) => x.person_id)].filter((x): x is string => !!x))
+  const gemeinden = new Set<string>([a.gemeinde_id, ...(frueher ?? []).map((x) => x.gemeinde_id)].filter((x): x is string => !!x))
+  if (k.person_id) personen.delete(k.person_id)
+  if (k.gemeinde_id) gemeinden.delete(k.gemeinde_id)
+
+  // Nur aktive Personen; nur Gemeinden, die nicht gesperrt und noch eingeladen sind
+  const [{ data: aktiv }, { data: eingeladen }, { data: autor }] = await Promise.all([
+    personen.size ? admin.from('personen').select('id').in('id', [...personen]).is('entfernt_am', null) : Promise.resolve({ data: [] }),
+    gemeinden.size
+      ? admin.from('veranstaltung_gemeinden').select('gemeinde_id, gemeinden!inner(name, gesperrt)').eq('veranstaltung_id', a.veranstaltung_id).in('gemeinde_id', [...gemeinden])
+      : Promise.resolve({ data: [] }),
+    k.person_id
+      ? admin.from('personen').select('name').eq('id', k.person_id).maybeSingle()
+      : admin.from('gemeinden').select('name').eq('id', k.gemeinde_id).maybeSingle(),
+  ])
+  const gem = (eingeladen ?? [])
+    .map((x) => ({ id: x.gemeinde_id as string, ...((Array.isArray(x.gemeinden) ? x.gemeinden[0] : x.gemeinden) as { name: string; gesperrt: boolean }) }))
+    .filter((x) => !x.gesperrt)
+
+  const wer = einzeilig(autor?.name ?? 'Jemand')
+  const kurz = einzeilig(k.text).length > 140 ? `${einzeilig(k.text).slice(0, 140)} …` : einzeilig(k.text)
+  const n: Nachricht = { titel: `Neuer Kommentar: ${a.titel}`, text: `${wer}: ${kurz}`, url: `veranstaltungen/${a.veranstaltung_id}`, tag: `kommentar-${a.id}` }
+  await anPersonen(admin, (aktiv ?? []).map((p) => p.id), n, erg)
+  await anGemeinden(admin, gem.map((g) => g.id), n, erg)
+
+  // Gemeinden zusätzlich per Mail („man weiß nicht, wo sie den Zugang haben“)
+  if (gem.length && mailEingerichtet()) {
+    const { data: kontakte } = await admin.from('gemeinde_kontakte').select('gemeinde_id, email').in('gemeinde_id', gem.map((g) => g.id))
+    const { data: app } = await admin.from('app_schluessel').select('wert').eq('name', 'app_url').maybeSingle()
+    const link = `${(app?.wert ?? KONTAKT).replace(/\/?$/, '/')}veranstaltungen/${a.veranstaltung_id}`
+    for (const g of gem) {
+      const an = kontakte?.find((x) => x.gemeinde_id === g.id)?.email
+      if (!an) continue
+      try {
+        await mailSenden({
+          an,
+          betreff: `Neuer Kommentar: ${a.titel}`,
+          text:
+            `Hallo ${einzeilig(g.name)},\n\n` +
+            `${wer} hat bei der Aufgabe „${einzeilig(a.titel)}“ (${einzeilig(v.titel)}, ${datumKurz(v.datum)}) geschrieben:\n\n` +
+            `${k.text.trim()}\n\n` +
+            `Antworten könnt ihr direkt im JuKi Planer (mit eurem Zugangscode):\n${link}`,
+        })
+        erg.mails++
+      } catch (e) {
+        console.error('erinnerungen: Kommentar-Mail nicht verschickt', e instanceof MailFehler ? e.message : (e as Error).message)
+      }
+    }
+  }
+  return erg
 }
 
 // ---------------------------------------------------------------------------
@@ -451,13 +547,38 @@ Deno.serve(async (req) => {
       return antwort(200, { ok: true, ...r })
     }
 
+    // Neuer Kommentar: stößt die Datenbank an (Auslöser „kommentar_melden“, Ausweis „x-juki-job“)
+    if (body.aktion === 'kommentar') {
+      if (!(await jobTokenPasst(admin, req.headers.get('x-juki-job') ?? ''))) throw new Hinweis(401, 'Nicht erlaubt.')
+      const id = String(body.kommentar ?? '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Hinweis(400, 'Welcher Kommentar?')
+      const r = await kommentarMelden(admin, id)
+      console.log('erinnerungen: Kommentar', JSON.stringify(r))
+      return antwort(200, { ok: true, ...r })
+    }
+
     // Alles andere nur angemeldet
     const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
     if (!jwt || jwt === GEHEIM) throw new Hinweis(401, 'Bitte melde dich an.')
     const { data: wer, error: werFehler } = await admin.auth.getUser(jwt)
     if (werFehler || !wer.user) throw new Hinweis(401, 'Bitte melde dich neu an.')
     const { data: ich } = await admin.from('personen').select('id, entfernt_am').eq('auth_user_id', wer.user.id).maybeSingle()
-    if (!ich || ich.entfernt_am) throw new Hinweis(403, 'Nur für Mitglieder der JuKi.')
+
+    // Gast-Zugang einer Gemeinde: Nachrichten einschalten und testen (Paket 3b)
+    if (!ich) {
+      const { data: gast } = await admin.from('gemeinden').select('id, gesperrt').eq('auth_user_id', wer.user.id).maybeSingle()
+      if (!gast || gast.gesperrt) throw new Hinweis(403, 'Nur für Mitglieder der JuKi und eingeladene Gemeinden.')
+      if (body.aktion === 'schluessel') return antwort(200, { ok: true, schluessel: keys.publicKey })
+      if (body.aktion === 'test') {
+        const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
+        await anGemeinden(admin, [gast.id], { titel: 'Neuer Kommentar', text: 'So sieht eine Nachricht aus dem JuKi Planer aus.', url: '', tag: 'test' }, erg)
+        if (!erg.gesendet && erg.ohneGeraet) throw new Hinweis(409, 'Auf diesem Gerät sind die Nachrichten noch nicht eingeschaltet.')
+        if (!erg.gesendet) throw new Hinweis(502, 'Die Nachricht konnte nicht zugestellt werden. Bitte aus- und wieder einschalten.')
+        return antwort(200, { ok: true, ...erg })
+      }
+      throw new Hinweis(403, 'Nur für Mitglieder der JuKi.')
+    }
+    if (ich.entfernt_am) throw new Hinweis(403, 'Nur für Mitglieder der JuKi.')
 
     if (body.aktion === 'schluessel') return antwort(200, { ok: true, schluessel: keys.publicKey })
 

@@ -835,8 +835,10 @@ select test.erlaubt($$delete from public.push_abos where endpoint = 'https://pus
   'Erinnerungen auf dem eigenen Gerät ausschalten');
 reset role;
 select test.als('Nord');
-select test.verboten($$select public.push_abo_speichern('https://push.example.invalid/gast', repeat('p', 87), repeat('a', 22))$$,
-  'Gast-Zugänge schalten (noch) keine Erinnerungen ein');
+select test.erlaubt($$select public.push_abo_speichern('https://push.example.invalid/gast', repeat('p', 87), repeat('a', 22))$$,
+  'Gast-Zugänge schalten Nachrichten ein (seit Paket 3b)');
+select test.erlaubt($$delete from public.push_abos where endpoint = 'https://push.example.invalid/gast'$$,
+  'und wieder aus');
 reset role;
 select test.als('server');
 select test.erlaubt($$insert into public.app_schluessel (name, wert) values ('t-test', 'x')$$, 'Server-Funktion legt Schlüssel ab');
@@ -1244,6 +1246,42 @@ select set_config('request.jwt.claims', '', true);
 update public.aufgaben set person_id = 'e1000000-0000-4000-8000-000000000006' where id = 'e7000000-0000-4000-8000-000000000003';
 select test.pruefe(test.anzahl($$select * from public.aufgabe_helfende where aufgabe_id = 'e7000000-0000-4000-8000-000000000003'$$) = 0,
   'Wer übernimmt, steht nicht mehr zusätzlich als Helfende drin');
+
+-- ---------------------------------------------------------------------------
+-- Paket 3b: Kommentar-Nachricht, Kontakt-Mail der Gemeinden, Push für Gast-Zugänge
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Kommentar-Nachricht und Gemeinde-Kontakte'
+update public.gemeinden set gesperrt = false where id = 'e2000000-0000-4000-8000-000000000001';
+select test.als('Leitung');
+select test.erlaubt($$insert into public.gemeinde_kontakte (gemeinde_id, email) values ('e2000000-0000-4000-8000-000000000001', 'nord@test.invalid')$$,
+  'Leitung trägt die Mail-Adresse einer Gemeinde ein');
+select test.verboten($$insert into public.gemeinde_kontakte (gemeinde_id, email) values ('e2000000-0000-4000-8000-000000000002', 'keine-mail')$$,
+  'Nur gültige Mail-Adressen');
+reset role;
+select test.als('Tim');
+select test.pruefe(test.anzahl('select * from public.gemeinde_kontakte') = 0, 'Technik sieht keine Kontakt-Adressen der Gemeinden');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl('select * from public.gemeinde_kontakte') = 0, 'Mitglieder sehen keine Kontakt-Adressen der Gemeinden');
+select test.verboten($$insert into public.gemeinde_kontakte (gemeinde_id, email) values ('e2000000-0000-4000-8000-000000000002', 'x@test.invalid')$$,
+  'Mitglieder tragen keine Kontakt-Adressen ein');
+select test.verboten($$update public.kommentare set benachrichtigt_am = now()$$, 'Den Vermerk „benachrichtigt“ setzt nur der Server');
+reset role;
+select test.als('Nord');
+select test.pruefe(test.anzahl('select * from public.gemeinde_kontakte') = 0, 'Gemeinden sehen ihre Kontakt-Adresse nicht');
+select test.erlaubt($$select public.push_abo_speichern('https://push.example.invalid/nord', repeat('p', 40), repeat('a', 20), 'Test')$$,
+  'Gast-Zugang schaltet Nachrichten ein');
+select test.pruefe(test.anzahl($$select * from public.push_abos where gemeinde_id = 'e2000000-0000-4000-8000-000000000001'$$) = 1,
+  'Gast sieht das eigene Gerät');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from public.push_abos where endpoint = 'https://push.example.invalid/nord'$$) = 0,
+  'Andere sehen die Geräte der Gemeinde nicht');
+reset role;
+select test.als('Nord');
+select test.erlaubt($$delete from public.push_abos where endpoint = 'https://push.example.invalid/nord'$$, 'Gast schaltet Nachrichten wieder aus');
+reset role;
 
 \echo
 do $$

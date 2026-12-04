@@ -12,6 +12,7 @@ import { Stufen } from '../components/Technik'
 import { KalenderKnopf, veranstaltungEintrag } from '../components/Kalender'
 import { personName, zustaendigName } from '../components/Veranstaltung'
 import { Status } from './Status'
+import { NachrichtenKarteGast } from '../components/Erinnerungen'
 import { istTest } from '../lib/config'
 import { supabase } from '../lib/supabase'
 import { useAnmeldung, type Gast } from '../lib/anmeldung'
@@ -84,6 +85,7 @@ function GastStart({ gast }: { gast: Gast }) {
   const vorbei = alle.filter((v) => tageBis(v.datum) < 0).reverse()
   const offen = d ? d.aufgaben.filter((a) => a.gemeindeId === gast.gemeindeId && !a.erledigtAm) : []
   const [soGehts, setSoGehts] = useState(() => !gemerkt(SO_GEHTS))
+  const [meldung, zeigeMeldung] = useMeldung()
 
   return (
     <>
@@ -91,6 +93,7 @@ function GastStart({ gast }: { gast: Gast }) {
       <main className="main">
         {fehler && <div className="card note">Die Daten konnten nicht geladen werden. Bist du online?</div>}
         {!d && !fehler && <div className="card empty">Wird geladen …</div>}
+        {d && <NachrichtenKarteGast meldung={zeigeMeldung} />}
         {d && soGehts && (
           <SoGehtsKarte
             verstanden={() => {
@@ -149,6 +152,7 @@ function GastStart({ gast }: { gast: Gast }) {
           </>
         )}
       </main>
+      {meldung}
     </>
   )
 }

@@ -12,7 +12,7 @@
 // Aufruf aus der App: supabase.functions.invoke('mails', { body: { aktion: 'status', veranstaltung_id } })
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import nodemailer from 'npm:nodemailer@6.9.16'
+import { einzeilig, MailFehler, mailSenden, type Mail } from '../_shared/postausgang.ts'
 
 // ---------------------------------------------------------------------------
 // Einstellungen
@@ -37,18 +37,6 @@ const nurApikey: typeof fetch = (eingabe, init = {}) => {
   if (kopf.get('Authorization') === `Bearer ${GEHEIM}`) kopf.delete('Authorization')
   return fetch(eingabe, { ...init, headers: kopf })
 }
-
-// Mailversand: Standard ist web.de. Host/Port/Verschlüsselung nur für den Test-Postfach-Lauf änderbar.
-const SMTP = {
-  host: Deno.env.get('SMTP_HOST') || 'smtp.web.de',
-  port: Number(Deno.env.get('SMTP_PORT') || 465),
-  sicher: (Deno.env.get('SMTP_SICHER') || 'ja') !== 'nein',
-  user: Deno.env.get('SMTP_USER') ?? '',
-  pass: Deno.env.get('SMTP_PASS') ?? '',
-  absender: Deno.env.get('SMTP_ABSENDER') || Deno.env.get('SMTP_USER') || '',
-}
-const ABSENDER_NAME = 'JuKi Planer'
-const FUSS = '\n\n--\nDiese Mail kommt aus dem JuKi Planer der Jugendkirche JuKi Paulus.'
 
 const ERLAUBT = [
   'https://juki-paulus.github.io',
@@ -83,66 +71,13 @@ const uhrzeit = (iso: string) =>
 /** Namen aufzählen: „A“, „A und B“, „A, B und C“ */
 const aufzaehlen = (namen: string[]) => (namen.length < 2 ? namen.join('') : `${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}`)
 
-/** Zeilenumbrüche und Steuerzeichen aus Betreffzeilen und Namen entfernen */
-const einzeilig = (s: string) => s.replace(/[\r\n\t\u0000-\u001f]+/g, ' ').trim()
-
-/** Adresse des Mailservers selbst nachschlagen: Die eingebaute Namensauflösung von nodemailer klappt in
- *  Supabase-Funktionen nicht zuverlässig. Die Verschlüsselung prüft trotzdem den echten Namen (servername). */
-async function serverAdresse(host: string): Promise<string> {
-  if (/^[\d.]+$/.test(host) || host.includes(':')) return host
-  try {
-    const ip = (await Deno.resolveDns(host, 'A'))[0]
-    if (ip) return ip
-  } catch (e) {
-    console.warn('mails: Namensauflösung fehlgeschlagen, versuche es mit dem Namen', (e as Error).message)
-  }
-  return host
-}
-
-let transport: ReturnType<typeof nodemailer.createTransport> | null = null
-async function postausgang() {
-  if (!SMTP.absender || (SMTP.sicher && !SMTP.pass)) {
-    throw new Hinweis(503, 'Der Mailversand ist noch nicht eingerichtet. Die Leitung muss die Zugangsdaten bei Supabase eintragen.')
-  }
-  transport ??= nodemailer.createTransport({
-    host: await serverAdresse(SMTP.host),
-    port: SMTP.port,
-    secure: SMTP.sicher,
-    tls: { servername: SMTP.host },
-    auth: SMTP.user ? { user: SMTP.user, pass: SMTP.pass } : undefined,
-    connectionTimeout: 15_000,
-    greetingTimeout: 15_000,
-    socketTimeout: 30_000,
-  })
-  return transport
-}
-
-type Mail = {
-  an: string
-  betreff: string
-  text: string
-  antwortAn?: { name: string; email: string } | null
-  anhang?: { name: string; inhalt: Uint8Array; typ: string } | null
-}
-
+/** Versand über den gemeinsamen Baustein (_shared/postausgang.ts); Fehler werden zu Meldungen für die App */
 async function senden(m: Mail) {
   try {
-    await (await postausgang()).sendMail({
-      from: { name: ABSENDER_NAME, address: SMTP.absender },
-      to: m.an,
-      replyTo: m.antwortAn ? { name: einzeilig(m.antwortAn.name), address: m.antwortAn.email } : undefined,
-      subject: einzeilig(m.betreff),
-      text: m.text + FUSS,
-      attachments: m.anhang ? [{ filename: m.anhang.name, content: m.anhang.inhalt, contentType: m.anhang.typ }] : undefined,
-    })
+    await mailSenden(m)
   } catch (e) {
-    if (e instanceof Hinweis) throw e
-    const info = e as { code?: string; responseCode?: number; message?: string }
-    console.error('mails: Versand fehlgeschlagen', info.code, info.responseCode, info.message)
-    if (info.code === 'EAUTH' || info.responseCode === 535) {
-      throw new Hinweis(502, 'Die Mail wurde nicht verschickt: web.de hat die Anmeldung abgelehnt. Bitte die Zugangsdaten bei Supabase prüfen.')
-    }
-    throw new Hinweis(502, 'Die Mail konnte gerade nicht verschickt werden. Bitte später nochmal versuchen.')
+    if (e instanceof MailFehler) throw new Hinweis(e.status, e.message)
+    throw e
   }
 }
 
