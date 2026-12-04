@@ -1,5 +1,6 @@
 // Etappe 5a: Technik-Anfragen – Angefragt → Angenommen → Geplant (oder Abgelehnt), Techniker vor Ort,
 // Ansprechperson von außen und „Anfrage eintragen“
+import { useAnmeldung } from '../lib/anmeldung'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar, Sheet } from './Bausteine'
@@ -48,7 +49,7 @@ export function Stufen({ status }: { status: TechnikAnfrage['status'] }) {
   )
 }
 
-/** Karte „Anfrage von außen“ oben in der Veranstaltung: von wem, was, Ansprechperson */
+/** Karte „Anfrage“ oben in der Veranstaltung: von wem, was, Ansprechperson */
 export function AnfrageKarte({ v, d, ich, bearbeiten }: { v: Veranstaltung; d: Daten; ich: IchKurz; bearbeiten: () => void }) {
   const kontakt = d.ansprechpersonen.get(v.id)
   const darf = darfKontakt(v, ich)
@@ -379,6 +380,7 @@ export function technikHinweise(d: Daten, ich: IchKurz): TechnikHinweis[] {
 
 export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boolean; vorschlagDatum?: string | null; schliessen: () => void }) {
   const navigate = useNavigate()
+  const eigenerName = useAnmeldung().ich?.name ?? ''
   const [f, setF] = useState({ titel: '', von: '', datum: '', ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3', gemeinde: '' })
   const [gemeinden, setGemeinden] = useState<{ id: string; name: string }[]>([])
   const [fehler, setFehler] = useState('')
@@ -388,7 +390,8 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
 
   useEffect(() => {
     if (!offen) return
-    setF({ titel: '', von: '', datum: vorschlagDatum ?? plusTage(heute(), 21), ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3', gemeinde: '' })
+    // „Von wem?“ mit dem eigenen Namen vorausfüllen (Owner, 04.12.); bei Gemeinde aus der Liste deren Name
+    setF({ titel: '', von: eigenerName, datum: vorschlagDatum ?? plusTage(heute(), 21), ort: '', was: '', name: '', handy: '', email: '', technik: true, helfende: false, anzahl: '3', gemeinde: '' })
     setFehler('')
     // Gemeinden zur Auswahl (gesperrte nicht)
     void supabase
@@ -432,9 +435,9 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
   }
 
   return (
-    <Sheet titel="Anfrage eintragen" offen={offen} schliessen={schliessen}>
+    <Sheet titel="Anfrage" offen={offen} schliessen={schliessen}>
       <p className="meta" style={{ display: 'block' }}>
-        Für alles, was per WhatsApp, Mail oder im Gespräch von außen reinkommt.
+        Für eigene Technik- oder Helfenden-Wünsche und für alles, was per WhatsApp, Mail oder im Gespräch von außen reinkommt.
       </p>
       <form className="form" style={{ padding: '8px 0 0' }} onSubmit={absenden} noValidate>
         {gemeinden.length > 0 && (
@@ -446,7 +449,8 @@ export function AnfrageSheet({ offen, vorschlagDatum, schliessen }: { offen: boo
                 const g = gemeinden.find((x) => x.id === e.target.value)
                 const alt = gemeinden.find((x) => x.id === f.gemeinde)
                 // „Von wem?“ mit dem Namen vorausfüllen, solange dort nichts Eigenes steht
-                const von = g && (!f.von.trim() || f.von === alt?.name) ? g.name : !g && f.von === alt?.name ? '' : f.von
+                const vorbelegt = !f.von.trim() || f.von === alt?.name || f.von === eigenerName
+                const von = g && vorbelegt ? g.name : !g && f.von === alt?.name ? eigenerName : f.von
                 setF({ ...f, gemeinde: e.target.value, von })
               }}
             >

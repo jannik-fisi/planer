@@ -86,7 +86,10 @@ export function Heute() {
   const gruppen = (daten?.veranstaltungen ?? [])
     .map((v) => ({
       v,
-      aufgaben: daten!.aufgaben.filter((a) => a.veranstaltungId === v.id && a.personId === ich.id && !a.erledigtAm),
+      // Eigene Aufgaben und solche, bei denen ich mithelfe („Ich helfe mit“)
+      aufgaben: daten!.aufgaben.filter(
+        (a) => a.veranstaltungId === v.id && !a.erledigtAm && (a.personId === ich.id || (daten!.aufgabeHelfende.get(a.id) ?? []).includes(ich.id)),
+      ),
       vorOrt: v.datum >= h && daten!.vorOrt.some((o) => o.veranstaltungId === v.id && o.personId === ich.id),
       hilft: v.datum >= h && daten!.helfende.some((x) => x.veranstaltungId === v.id && x.personId === ich.id),
       termine: daten!.termine.filter((t) => t.veranstaltungId === v.id && t.datum >= h && t.personen.includes(ich.id)),

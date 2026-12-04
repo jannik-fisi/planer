@@ -92,12 +92,14 @@ export type Daten = {
   /** sortiert nach Datum und Uhrzeit */
   termine: Termin[]
   kommentarAnzahl: Map<string, number>
+  /** „Ich helfe mit“: Aufgabe → Personen, die zusätzlich mithelfen */
+  aufgabeHelfende: Map<string, string[]>
   konzepte: Map<string, string>
   dateien: Datei[]
 }
 
 async function ladeAlles(): Promise<Daten> {
-  const [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt] = await Promise.all([
+  const [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt, ah] = await Promise.all([
     supabase
       .from('veranstaltungen')
       .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht, nachbesprechung')
@@ -118,14 +120,17 @@ async function ladeAlles(): Promise<Daten> {
     supabase.from('veranstaltung_gemeinden').select('veranstaltung_id, gemeinde_id'),
     supabase.from('termine').select('id, veranstaltung_id, titel, datum, uhrzeit, ort, notiz').order('datum').order('uhrzeit', { nullsFirst: true }),
     supabase.from('termin_teilnahmen').select('termin_id, person_id, gemeinde_id').order('eingetragen_am'),
+    supabase.from('aufgabe_helfende').select('aufgabe_id, person_id').order('eingetragen_am'),
   ])
-  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt].find((x) => x.error)
+  const fehler = [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt, ah].find((x) => x.error)
   if (fehler?.error) throw fehler.error
 
   const paare = (rows: { veranstaltung_id: string; person_id: string }[] | null) =>
     (rows ?? []).map((r) => ({ veranstaltungId: r.veranstaltung_id, personId: r.person_id }))
   const kommentarAnzahl = new Map<string, number>()
   for (const r of k.data ?? []) kommentarAnzahl.set(r.aufgabe_id, (kommentarAnzahl.get(r.aufgabe_id) ?? 0) + 1)
+  const aufgabeHelfende = new Map<string, string[]>()
+  for (const r of ah.data ?? []) aufgabeHelfende.set(r.aufgabe_id, [...(aufgabeHelfende.get(r.aufgabe_id) ?? []), r.person_id])
 
   return {
     veranstaltungen: (v.data ?? []).map((r) => ({
@@ -191,6 +196,7 @@ async function ladeAlles(): Promise<Daten> {
       }
     }),
     kommentarAnzahl,
+    aufgabeHelfende,
     konzepte: new Map((kz.data ?? []).map((r) => [r.id, r.name])),
     dateien: (df.data ?? []).map((r) => ({
       id: r.id,

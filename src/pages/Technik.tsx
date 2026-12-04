@@ -130,7 +130,7 @@ export function Technik() {
         {ansicht === 'anfragen' && (
           <>
             <button className="btn wide" style={{ marginTop: 0 }} onClick={() => setAnfrage(true)}>
-              + Anfrage von außen eintragen
+              + Anfrage
             </button>
             {fehler && (
               <div className="card note" role="alert">

@@ -112,7 +112,7 @@ export function Veranstaltungen() {
             + Veranstaltung
           </button>
           <button className="btn ghost" onClick={() => setAnfrage(true)}>
-            + Anfrage von außen
+            + Anfrage
           </button>
         </div>
 
@@ -295,7 +295,7 @@ function Kalender({
               })}
             </div>
           )}
-          {!proTag.get(tag)?.length && !termineProTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Veranstaltung“ oder „+ Anfrage von außen“ legst du eine für diesen Tag an.</div>}
+          {!proTag.get(tag)?.length && !termineProTag.get(tag)?.length && <div className="card empty">Keine Veranstaltung an dem Tag. Mit „+ Veranstaltung“ oder „+ Anfrage“ legst du eine für diesen Tag an.</div>}
         </>
       )}
     </>
