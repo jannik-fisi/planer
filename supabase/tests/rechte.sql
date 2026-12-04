@@ -303,7 +303,6 @@ select test.pruefe(test.anzahl('select * from public.personen_emails') = 1, 'Tec
 select test.pruefe(test.anzahl('select * from public.teile') >= 1, 'Technik sieht den Bestand');
 select test.erlaubt($$insert into public.teile (name, kategorie, anzahl) values ('T: Kabel', 'Kabel', 10)$$,
   'Technik legt ein neues Teil an');
-select test.verboten($$delete from public.teile where name = 'T: Kabel'$$, 'Technik kann keine Lager-Teile löschen');
 select test.erlaubt($$update public.technik_anfragen set status = 'angenommen', zustaendig_id = privat.ich()
     where veranstaltung_id = 'e3000000-0000-4000-8000-000000000004'$$,
   'Technik nimmt eine Anfrage an');
@@ -430,14 +429,14 @@ select test.als('Leitung');
 select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel like 'T:%'$$) = 8,
   'Leitung sieht alle Veranstaltungen');
 select test.pruefe(test.anzahl('select * from public.personen_emails') >= 7, 'Leitung sieht alle E-Mail-Adressen');
-select test.pruefe(test.anzahl('select * from public.teile') >= 2, 'Leitung sieht den Bestand');
+select test.pruefe(test.anzahl('select * from public.teile') = 0, 'Leitung ohne Technik-Rolle sieht keinen Bestand (seit Paket 2)');
 select test.verboten($$update public.personen set entfernt_am = now() where name = 'T Leitung'$$,
   'Leitung kann sich nicht selbst entfernen');
 select test.verboten($$update public.personen set ist_leitung = false where name = 'T Leitung'$$,
   'Die letzte Leitung kann ihre Rolle nicht abgeben');
-select test.erlaubt($$update public.personen set ist_technik = true where name = 'T Emma'$$, 'Leitung ändert Rollen');
-select test.erlaubt($$update public.personen set entfernt_am = now() where name = 'T Paul'$$, 'Leitung entfernt eine Person');
-select test.erlaubt($$delete from public.teile where name = 'T: Kabel'$$, 'Leitung löscht ein Lager-Teil');
+select test.verboten($$update public.personen set ist_technik = true where name = 'T Emma'$$, 'Leitung ohne Technik-Rolle vergibt keine Technik-Rolle');
+select test.erlaubt($$update public.personen set entfernt_am = now() where name = 'T Paul'$$, 'Leitung entfernt eine Person, auch aus der Technik');
+select test.verboten($$delete from public.teile where name = 'T: Kabel'$$, 'Leitung ohne Technik-Rolle löscht keine Lager-Teile');
 select test.erlaubt($$update public.gemeinden set gesperrt = true where name = 'Test-Gemeinde Nord'$$, 'Leitung sperrt eine Gemeinde');
 select test.erlaubt($$insert into public.personen (name) values ('T: Neue Person')$$, 'Leitung lädt eine neue Person ein');
 select test.erlaubt($$delete from public.personen where name = 'T: Neue Person'$$, 'Leitung zieht eine offene Einladung zurück');
@@ -450,6 +449,9 @@ select test.pruefe(test.anzahl($$select * from public.einladungsstatus()
   'Leitung sieht, wessen Einladung noch offen ist und wer schon angemeldet war');
 select test.erlaubt($$delete from public.personen where name = 'T Eingeladen'$$,
   'Leitung zieht eine Einladung zurück, die noch nie benutzt wurde');
+reset role;
+select test.als('Tim');
+select test.erlaubt($$delete from public.teile where name = 'T: Kabel'$$, 'Technik löscht ein Lager-Teil');
 reset role;
 
 -- Folgen des Entfernens und Sperrens
@@ -994,9 +996,13 @@ reset role;
 \echo '— Bestand-Import'
 update public.personen set ist_leitung = true where id = 'e1000000-0000-4000-8000-000000000001';
 select test.als('Leitung');
+select test.verboten($$insert into public.teile (name, kategorie, anzahl) values ('T: XLR 3m', 'Kabel', 5)$$,
+  'Leitung ohne Technik-Rolle importiert keine Teile');
+reset role;
+select test.als('Tim');
 select test.erlaubt($$insert into public.teile (name, kategorie, anzahl) values
     ('T: XLR 1m', 'Kabel', 5), ('T: XLR 10m', 'Kabel', 30)$$,
-  'Leitung importiert mehrere Teile auf einmal');
+  'Technik importiert mehrere Teile auf einmal');
 reset role;
 select test.als('Tim');
 select test.erlaubt($$update public.teile set anzahl = 29, notiz = 'Eins fehlt seit dem Sommer' where name = 'T: XLR 10m'$$,
@@ -1122,6 +1128,87 @@ select test.pruefe(exists (select 1 from public.ansprechpersonen where veranstal
 -- ---------------------------------------------------------------------------
 -- Ergebnis
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- Paket 2: Rollen-Trennung Mitglieder / Technik und Inventur „Stimmt nicht“
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Rollen: Leitung, Technik, Leitung + Technik'
+select set_config('request.jwt.claims', '', true); -- Testdaten ohne Anmeldung anlegen
+insert into test.konten values ('Chefin', 'e0000000-0000-4000-8000-000000000012');
+insert into auth.users (id, email, last_sign_in_at) values ('e0000000-0000-4000-8000-000000000012', 'chefin@test.invalid', now());
+insert into public.personen (id, name, ist_leitung, ist_technik, auth_user_id) values
+  ('e1000000-0000-4000-8000-000000000009', 'T Chefin', true, true, 'e0000000-0000-4000-8000-000000000012');
+-- Eine kommende Technik-Anfrage mit verplantem Teil (für Rollen und Inventur)
+insert into public.teile (id, name, kategorie, anzahl) values ('e7000000-0000-4000-8000-000000000001', 'T: Funk-Set', 'Ton', 4);
+insert into public.veranstaltungen (id, titel, datum, ort, sichtbarkeit, leitung_id, erstellt_von) values
+  ('e7000000-0000-4000-8000-000000000002', 'T: Rollen-Fest', current_date + 20, 'Saal', 'alle',
+   'e1000000-0000-4000-8000-000000000004', 'e1000000-0000-4000-8000-000000000004');
+insert into public.technik_anfragen (veranstaltung_id, beschreibung, status, angefragt_von_person, zustaendig_id) values
+  ('e7000000-0000-4000-8000-000000000002', 'Funk', 'angenommen', 'e1000000-0000-4000-8000-000000000004', 'e1000000-0000-4000-8000-000000000002');
+
+select test.als('Leitung');
+select test.verboten($$update public.technik_anfragen set status = 'abgelehnt', ablehnungsgrund = 'x'
+    where veranstaltung_id = 'e7000000-0000-4000-8000-000000000002'$$, 'Leitung ohne Technik nimmt keine Anfragen an oder ab');
+select test.verboten($$insert into public.reservierungen (veranstaltung_id, teil_id, anzahl)
+    values ('e7000000-0000-4000-8000-000000000002', 'e7000000-0000-4000-8000-000000000001', 1)$$, 'Leitung ohne Technik plant keine Geräte');
+select test.verboten($$insert into public.technik_vor_ort (veranstaltung_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000002')$$, 'Leitung ohne Technik trägt niemanden vor Ort ein');
+select test.verboten($$insert into public.inventuren default values$$, 'Leitung ohne Technik startet keine Inventur');
+select test.pruefe(test.anzahl($$select * from public.technik_anfragen where veranstaltung_id = 'e7000000-0000-4000-8000-000000000002'$$) = 1,
+  'Leitung sieht den Stand der Technik-Anfrage');
+select test.pruefe(test.anzahl($$select * from public.anfrage_mails$$) = 0, 'Leitung ohne Technik sieht keine Mails an Ansprechpersonen');
+reset role;
+
+select test.als('Tim');
+select test.erlaubt($$insert into public.reservierungen (veranstaltung_id, teil_id, anzahl)
+    values ('e7000000-0000-4000-8000-000000000002', 'e7000000-0000-4000-8000-000000000001', 3)$$, 'Technik plant Geräte');
+select test.verboten($$insert into public.technik_vor_ort (veranstaltung_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000009')$$, 'Technik trägt nur sich selbst vor Ort ein');
+select test.verboten($$update public.personen set ist_technik = true where name = 'T Noah'$$, 'Technik vergibt keine Technik-Rolle');
+reset role;
+
+select test.als('Chefin');
+select test.erlaubt($$update public.personen set ist_technik = true where name = 'T Noah'$$, 'Leitung + Technik vergibt die Technik-Rolle');
+select test.erlaubt($$update public.personen set ist_technik = false where name = 'T Noah'$$, 'Leitung + Technik nimmt die Technik-Rolle weg');
+select test.erlaubt($$insert into public.technik_vor_ort (veranstaltung_id, person_id)
+    values ('e7000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000002')$$, 'Leitung + Technik trägt andere Techniker vor Ort ein');
+select test.pruefe(test.anzahl($$select * from public.teile where name = 'T: Funk-Set'$$) = 1, 'Leitung + Technik sieht den Bestand');
+select test.verboten($$update public.personen set ist_technik = false where name = 'T Chefin'$$,
+  'Die letzte Person mit Leitung + Technik kann die Technik-Rolle nicht abgeben');
+reset role;
+select test.als('Leitung');
+select test.verboten($$update public.personen set entfernt_am = now() where name = 'T Chefin'$$,
+  'Die letzte Person mit Leitung + Technik kann nicht entfernt werden');
+reset role;
+
+\echo
+\echo '— Inventur „Stimmt nicht“'
+select test.als('Tim');
+select test.erlaubt($$with x as (insert into public.inventuren default values returning id) insert into test.merk select 'inventur-2', id from x$$,
+  'Technik startet eine Inventur');
+reset role;
+select test.erlaubt($$insert into public.inventur_pruefungen (inventur_id, teil_id, gefunden, grund)
+    select m.id, 'e7000000-0000-4000-8000-000000000001', 1, 'Zwei verliehen' from test.merk m where m.name = 'inventur-2'$$,
+  'Technik meldet „Stimmt nicht“: 1 von 4 gefunden');
+select test.erlaubt($$update public.inventuren set abgeschlossen_am = now(), abgeschlossen_von = privat.ich()
+    where id = (select id from test.merk where name = 'inventur-2')$$, 'Technik schließt die Inventur ab');
+reset role;
+select test.pruefe((select fehlt from public.teile where id = 'e7000000-0000-4000-8000-000000000001') = 3,
+  'Nach dem Abschließen fehlen 3 Stück');
+select test.pruefe((select anzahl from public.reservierungen where teil_id = 'e7000000-0000-4000-8000-000000000001') = 3,
+  'Bestehende Planung bleibt unverändert (3 Stück)');
+select test.als('Tim');
+select test.verboten($$update public.reservierungen set anzahl = 4 where teil_id = 'e7000000-0000-4000-8000-000000000001'$$,
+  'Fehlende Stücke sind für mehr Planung nicht verfügbar');
+select test.erlaubt($$update public.teile set fehlt = 0 where id = 'e7000000-0000-4000-8000-000000000001'$$,
+  'Technik meldet „Gefunden“');
+select test.erlaubt($$update public.reservierungen set anzahl = 4 where teil_id = 'e7000000-0000-4000-8000-000000000001'$$,
+  'Danach ist wieder alles verfügbar');
+reset role;
+select test.als('Leitung');
+select test.verboten($$update public.teile set fehlt = 0$$, 'Leitung ohne Technik ändert den Bestand nicht');
+reset role;
+
 \echo
 do $$
 declare n int; f text;

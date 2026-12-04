@@ -146,6 +146,89 @@ async function nochNicht(admin: SupabaseClient, art: string, bezug: string, pers
 }
 
 // ---------------------------------------------------------------------------
+// Inventur: fehlende Teile melden
+// ---------------------------------------------------------------------------
+
+/**
+ * Nach dem Abschließen einer Inventur: Wer bekommt Bescheid?
+ *  • Techniker, die eine kommende Veranstaltung mit dem fehlenden Teil betreuen (zuständig oder vor Ort)
+ *  • alle mit Leitung + Technik
+ * Nie die Person, die die Inventur abgeschlossen hat. Bestehende Planungen bleiben unverändert.
+ */
+async function inventurMelden(admin: SupabaseClient, ichId: string, inventurId: string) {
+  const { data: ich } = await admin.from('personen').select('ist_technik').eq('id', ichId).single()
+  if (!ich?.ist_technik) throw new Hinweis(403, 'Das darf nur die Technik.')
+  const { data: inv } = await admin.from('inventuren').select('id, abgeschlossen_am').eq('id', inventurId).maybeSingle()
+  if (!inv?.abgeschlossen_am) throw new Hinweis(409, 'Die Inventur ist noch nicht abgeschlossen.')
+
+  const { data: pr, error } = await admin
+    .from('inventur_pruefungen')
+    .select('teil_id, gefunden, teile(name, anzahl)')
+    .eq('inventur_id', inventurId)
+    .not('gefunden', 'is', null)
+  if (error) throw error
+  const fehlend = (pr ?? [])
+    .map((p) => {
+      const t = (Array.isArray(p.teile) ? p.teile[0] : p.teile) as { name: string; anzahl: number } | null
+      return { teilId: p.teil_id as string, name: t?.name ?? 'Teil', fehlt: Math.max((t?.anzahl ?? 0) - (p.gefunden as number), 0) }
+    })
+    .filter((x) => x.fehlt > 0)
+  const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
+  if (!fehlend.length) return { fehlend: 0, ...erg }
+
+  // Kommende Planungen mit diesen Teilen (abgelehnte Anfragen zählen nicht)
+  const { data: res } = await admin
+    .from('reservierungen')
+    .select('teil_id, veranstaltung_id, anzahl, veranstaltungen!inner(titel, datum)')
+    .in('teil_id', fehlend.map((x) => x.teilId))
+    .gte('veranstaltungen.datum', heuteBerlin())
+  const vIds = [...new Set((res ?? []).map((r) => r.veranstaltung_id as string))]
+  const [{ data: ta }, { data: vo }, { data: lt }] = await Promise.all([
+    vIds.length ? admin.from('technik_anfragen').select('veranstaltung_id, status, zustaendig_id').in('veranstaltung_id', vIds) : Promise.resolve({ data: [] }),
+    vIds.length ? admin.from('technik_vor_ort').select('veranstaltung_id, person_id').in('veranstaltung_id', vIds) : Promise.resolve({ data: [] }),
+    admin.from('personen').select('id').eq('ist_leitung', true).eq('ist_technik', true).is('entfernt_am', null),
+  ])
+  const abgelehnt = new Set((ta ?? []).filter((t) => t.status === 'abgelehnt').map((t) => t.veranstaltung_id))
+
+  // Pro Person: welche Teile betreffen sie (mit Veranstaltung)?
+  const proPerson = new Map<string, Map<string, string[]>>()
+  const merke = (p: string | null, teilId: string, hinweis?: string) => {
+    if (!p || p === ichId) return
+    const m = proPerson.get(p) ?? new Map<string, string[]>()
+    m.set(teilId, [...(m.get(teilId) ?? []), ...(hinweis ? [hinweis] : [])])
+    proPerson.set(p, m)
+  }
+  for (const r of res ?? []) {
+    if (abgelehnt.has(r.veranstaltung_id)) continue
+    const v = (Array.isArray(r.veranstaltungen) ? r.veranstaltungen[0] : r.veranstaltungen) as { titel: string; datum: string }
+    const hinweis = `${r.anzahl}× am ${datumKurz(v.datum)} (${v.titel})`
+    const leute = [
+      ...(ta ?? []).filter((t) => t.veranstaltung_id === r.veranstaltung_id).map((t) => t.zustaendig_id as string | null),
+      ...(vo ?? []).filter((o) => o.veranstaltung_id === r.veranstaltung_id).map((o) => o.person_id as string),
+    ]
+    for (const p of leute) merke(p, r.teil_id as string, hinweis)
+  }
+  for (const p of lt ?? []) for (const x of fehlend) merke(p.id, x.teilId)
+
+  // Nur Personen, die (noch) Technik sind
+  const kandidaten = [...proPerson.keys()]
+  const { data: technik } = kandidaten.length
+    ? await admin.from('personen').select('id').in('id', kandidaten).eq('ist_technik', true).is('entfernt_am', null)
+    : { data: [] }
+  const an = await nochNicht(admin, 'inventur', inventurId, (technik ?? []).map((p) => p.id))
+  for (const p of an) {
+    const teile = [...(proPerson.get(p) ?? new Map()).entries()]
+    const zeilen = teile.map(([teilId, plan]) => {
+      const x = fehlend.find((f) => f.teilId === teilId)!
+      return `${x.name}: ${x.fehlt} nicht gefunden${plan.length ? `, geplant ${plan.join(', ')}` : ''}`
+    })
+    const text = zeilen.length > 3 ? `${zeilen.slice(0, 3).join(' · ')} · und ${zeilen.length - 3} weitere` : zeilen.join(' · ')
+    await anPersonen(admin, [p], { titel: 'Inventur: Teile fehlen', text, url: 'technik', tag: `inventur-${inventurId}` }, erg)
+  }
+  return { fehlend: fehlend.length, ...erg }
+}
+
+// ---------------------------------------------------------------------------
 // Täglicher Lauf
 // ---------------------------------------------------------------------------
 
@@ -401,6 +484,13 @@ Deno.serve(async (req) => {
       if (!erg.gesendet && erg.ohneGeraet) throw new Hinweis(409, 'Auf diesem Gerät sind die Erinnerungen noch nicht eingeschaltet.')
       if (!erg.gesendet) throw new Hinweis(502, 'Die Erinnerung konnte nicht zugestellt werden. Bitte aus- und wieder einschalten.')
       return antwort(200, { ok: true, ...erg })
+    }
+
+    // Inventur abgeschlossen: Technik über fehlende Teile informieren (aus der App, nur Technik)
+    if (body.aktion === 'inventur') {
+      const id = String(body.inventur ?? '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Hinweis(400, 'Welche Inventur?')
+      return antwort(200, { ok: true, ...(await inventurMelden(admin, ich.id, id)) })
     }
 
     throw new Hinweis(400, 'Unbekannte Aktion.')

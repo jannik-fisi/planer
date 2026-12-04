@@ -19,7 +19,7 @@ const navigation: NavPunkt[] = [
 export function Layout() {
   const { ich } = useAnmeldung()
   const sichtbar = navigation.filter(
-    (n) => !n.nurFuer || (n.nurFuer === 'leitung' ? ich?.istLeitung : ich?.istTechnik || ich?.istLeitung),
+    (n) => !n.nurFuer || (n.nurFuer === 'leitung' ? ich?.istLeitung : ich?.istTechnik),
   )
   return (
     <div className="shell">

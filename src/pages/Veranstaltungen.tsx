@@ -405,7 +405,7 @@ function AnlegenSheet({
             Sichtbar für
             <select value={sicht} onChange={(e) => setSicht(e.target.value as Sichtbarkeit)}>
               {(Object.keys(SICHTBARKEIT) as Sichtbarkeit[])
-                .filter((k) => k !== 'technik' || ich.istTechnik || ich.istLeitung)
+                .filter((k) => k !== 'technik' || ich.istTechnik)
                 .map((k) => (
                   <option key={k} value={k}>
                     {SICHTBARKEIT[k]}

@@ -12,6 +12,7 @@ import {
   datumKurz,
   fehlerText,
   freiAmTag,
+  offeneDefekte,
   tageBis,
   useBestand,
   type Bestand,
@@ -171,9 +172,14 @@ export function GeraeteTeil({
                 <span className="t">
                   {x.r.anzahl}× {x.teil.name}
                 </span>
-                {x.r.beschaedigt && (
+                {(x.r.beschaedigt || x.teil.fehlt > 0) && (
                   <div className="meta">
-                    <span className="chip red">beschädigt zurück</span>
+                    {x.r.beschaedigt && <span className="chip red">beschädigt zurück</span>}
+                    {x.teil.fehlt > 0 && (
+                      <span className="chip org">
+                        Inventur: {x.teil.fehlt} {x.teil.fehlt === 1 ? 'fehlt' : 'fehlen'}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -371,19 +377,24 @@ function PlanenSheet({
                 const r = b.reservierungen.find((x) => x.veranstaltungId === v.id && x.teilId === teil.id)
                 const anzahl = r?.anzahl ?? 0
                 const { frei, andere } = freiAmTag(b, d, teil, v.datum, v.id)
-                const kaputt = teil.anzahl - frei - andere.reduce((n, x) => n + x.anzahl, 0)
+                const defekt = offeneDefekte(b, teil.id)
+                const kaputt = defekt + teil.fehlt
+                // Seit der Inventur fehlen Stücke, die hier schon verplant waren → Warnung, Planung bleibt
+                const zuViel = Math.max(anzahl - frei, 0)
                 return (
                   <div className="row" key={teil.id}>
                     <div className="grow">
                       <span className="t">{teil.name}</span>
                       <div className="meta">
                         {frei === 0 && anzahl === 0 && kaputt >= teil.anzahl ? (
-                          <span className="chip red">defekt</span>
+                          <span className="chip red">{defekt >= teil.anzahl ? 'defekt' : 'nicht verfügbar'}</span>
                         ) : (
                           <span>
-                            {Math.max(frei - anzahl, 0)} von {teil.anzahl} noch frei{kaputt > 0 ? ` · ${kaputt} defekt` : ''}
+                            {Math.max(frei - anzahl, 0)} von {teil.anzahl} noch frei{defekt > 0 ? ` · ${defekt} defekt` : ''}
+                            {teil.fehlt > 0 ? ` · ${teil.fehlt} ${teil.fehlt === 1 ? 'fehlt' : 'fehlen'}` : ''}
                           </span>
                         )}
+                        {zuViel > 0 && <span className="chip red">{zuViel}× mehr verplant als da</span>}
                         {andere.length > 0 && (
                           <span className="chip org" style={{ whiteSpace: 'normal' }}>
                             {andere.reduce((n, x) => n + x.anzahl, 0)}× bei {andere.map((x) => x.titel).join(', ')}

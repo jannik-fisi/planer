@@ -345,6 +345,8 @@ export type Teil = {
   kategorie: Kategorie
   anzahl: number
   notiz: string | null
+  /** bei der letzten Inventur nicht gefunden */
+  fehlt: number
   geprueftAm: string | null
 }
 export type Defekt = {
@@ -371,15 +373,21 @@ export type Bestand = {
   teile: Teil[]
   defekte: Defekt[]
   reservierungen: Reservierung[]
-  inventur: { id: string; gestartetAm: string; geprueft: Set<string> } | null
+  inventur: {
+    id: string
+    gestartetAm: string
+    geprueft: Set<string>
+    /** „Stimmt nicht“: gefundene Anzahl und Grund je Teil */
+    abweichung: Map<string, { gefunden: number; grund: string | null }>
+  } | null
 }
 
 async function ladeBestand(): Promise<Bestand> {
   const [t, df, r, inv] = await Promise.all([
-    supabase.from('teile').select('id, name, kategorie, anzahl, notiz, geprueft_am'),
+    supabase.from('teile').select('id, name, kategorie, anzahl, notiz, fehlt, geprueft_am'),
     supabase.from('defekte').select('id, teil_id, beschreibung, foto_pfad, gemeldet_von, gemeldet_am, repariert_am').order('gemeldet_am', { ascending: false }),
     supabase.from('reservierungen').select('veranstaltung_id, teil_id, anzahl, gepackt, raus, zurueck, beschaedigt, veranstaltungen(datum, titel)'),
-    supabase.from('inventuren').select('id, gestartet_am, inventur_pruefungen(teil_id)').is('abgeschlossen_am', null),
+    supabase.from('inventuren').select('id, gestartet_am, inventur_pruefungen(teil_id, gefunden, grund)').is('abgeschlossen_am', null),
   ])
   const fehler = [t, df, r, inv].find((x) => x.error)
   if (fehler?.error) throw fehler.error
@@ -393,6 +401,7 @@ async function ladeBestand(): Promise<Bestand> {
         kategorie: x.kategorie,
         anzahl: x.anzahl,
         notiz: x.notiz,
+        fehlt: x.fehlt ?? 0,
         geprueftAm: x.geprueft_am,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })),
@@ -424,6 +433,11 @@ async function ladeBestand(): Promise<Bestand> {
           id: offen.id,
           gestartetAm: offen.gestartet_am,
           geprueft: new Set(((offen.inventur_pruefungen ?? []) as { teil_id: string }[]).map((p) => p.teil_id)),
+          abweichung: new Map(
+            ((offen.inventur_pruefungen ?? []) as { teil_id: string; gefunden: number | null; grund: string | null }[])
+              .filter((p) => p.gefunden !== null)
+              .map((p) => [p.teil_id, { gefunden: p.gefunden as number, grund: p.grund }]),
+          ),
         }
       : null,
   }
@@ -457,7 +471,8 @@ export function freiAmTag(b: Bestand, d: Daten, teil: Teil, datum: string, ausse
     (r) => r.teilId === teil.id && r.datum === datum && r.veranstaltungId !== ausser && d.technik.get(r.veranstaltungId)?.status !== 'abgelehnt',
   )
   const belegt = andere.reduce((n, r) => n + r.anzahl, 0)
-  return { frei: Math.max(teil.anzahl - offeneDefekte(b, teil.id) - belegt, 0), belegt, andere }
+  // Fehlende Stücke (Inventur) zählen nicht als verfügbar – wie in der Datenbank
+  return { frei: Math.max(teil.anzahl - offeneDefekte(b, teil.id) - teil.fehlt - belegt, 0), belegt, andere }
 }
 
 /** Offene Defekte eines Teils */
