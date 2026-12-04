@@ -220,7 +220,7 @@ function GastEinladenSheet({
 // Unter „Mitglieder“ (nur Leitung): Code, wozu eingeladen, sperren, neuer Code
 // ---------------------------------------------------------------------------
 
-type Gemeinde = { id: string; name: string; gesperrt: boolean; code: string | null; eingeladen: { titel: string; datum: string }[] }
+type Gemeinde = { id: string; name: string; gesperrt: boolean; code: string | null; email: string | null; eingeladen: { titel: string; datum: string }[] }
 
 export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => void }) {
   const [liste, setListe] = useState<Gemeinde[] | null>(null)
@@ -232,11 +232,13 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
   const [frisch, setFrisch] = useState<{ gemeinde: string; code: string } | null>(null)
 
   const laden = useCallback(async () => {
-    const [g, c, vg] = await Promise.all([
+    const [g, c, vg, k] = await Promise.all([
       supabase.from('gemeinden').select('id, name, gesperrt').order('name'),
       supabase.rpc('gemeinde_zugaenge'),
       supabase.from('veranstaltung_gemeinden').select('gemeinde_id, veranstaltungen(titel, datum)'),
+      supabase.from('gemeinde_kontakte').select('gemeinde_id, email'),
     ])
+    const mails = new Map((k.data ?? []).map((x) => [x.gemeinde_id as string, x.email as string]))
     const codes = new Map(((c.data ?? []) as { gemeinde_id: string; code: string }[]).map((x) => [x.gemeinde_id, x.code]))
     const einl = new Map<string, { titel: string; datum: string }[]>()
     for (const x of (vg.data ?? []) as unknown as { gemeinde_id: string; veranstaltungen: { titel: string; datum: string } | null }[]) {
@@ -249,6 +251,7 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
         name: x.name,
         gesperrt: x.gesperrt,
         code: codes.get(x.id) ?? null,
+        email: mails.get(x.id) ?? null,
         eingeladen: (einl.get(x.id) ?? []).sort((a, b) => a.datum.localeCompare(b.datum)),
       })),
     )
@@ -299,6 +302,7 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
                   <span className="t">{x.name}</span>
                   <span className="meta">
                     {x.gesperrt ? <span className="chip red">gesperrt</span> : x.code ? <span className="codezeile">{x.code}</span> : <span className="chip org">noch kein Code</span>}
+                    {!x.email && !x.gesperrt && <span className="chip">keine Mail</span>}
                     <span>{kommend.length ? `${kommend.length}× eingeladen` : 'gerade nirgends eingeladen'}</span>
                   </span>
                 </span>
@@ -311,6 +315,13 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
                     </p>
                   )}
                   {x.code && !x.gesperrt && <CodeKasten gemeinde={x.name} code={x.code} meldung={meldung} />}
+                  <KontaktMail
+                    gemeinde={x}
+                    fertig={async (text) => {
+                      meldung(text)
+                      await laden()
+                    }}
+                  />
                   <div className="act2" style={{ marginTop: 10, marginBottom: 0 }}>
                     <button className="btn ghost" disabled={laeuft === x.id} onClick={() => void neuerCode(x)}>
                       {x.code ? 'Neuer Code' : 'Code erzeugen'}
@@ -364,5 +375,45 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
         </button>
       </Sheet>
     </>
+  )
+}
+
+/** Mail-Adresse der Gemeinde für Benachrichtigungen (z. B. neue Kommentare). Nur die Leitung sieht sie. */
+function KontaktMail({ gemeinde, fertig }: { gemeinde: Gemeinde; fertig: (text: string) => Promise<void> }) {
+  const [email, setEmail] = useState(gemeinde.email ?? '')
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState('')
+  useEffect(() => setEmail(gemeinde.email ?? ''), [gemeinde.email])
+
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    const neu = email.trim()
+    if (neu && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(neu)) return setFehler('Die Mail-Adresse sieht nicht richtig aus.')
+    setLaeuft(true)
+    setFehler('')
+    const { error } = neu
+      ? await supabase.from('gemeinde_kontakte').upsert({ gemeinde_id: gemeinde.id, email: neu, geaendert_am: new Date().toISOString() })
+      : await supabase.from('gemeinde_kontakte').delete().eq('gemeinde_id', gemeinde.id)
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await fertig(neu ? `${gemeinde.name} bekommt Benachrichtigungen jetzt auch per Mail.` : `${gemeinde.name} bekommt keine Mails mehr.`)
+  }
+
+  return (
+    <form className="form" style={{ padding: '10px 0 0' }} onSubmit={(e) => void speichern(e)} noValidate>
+      <label>
+        Mail für Benachrichtigungen
+        <input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="z. B. jugend@gemeinde-ost.de" maxLength={200} />
+      </label>
+      <p className="meta" style={{ display: 'block', margin: 0 }}>
+        Bei neuen Kommentaren bekommt die Gemeinde eine Mail und, wenn eingeschaltet, eine Nachricht aufs Handy. Leer lassen = keine Mails.
+      </p>
+      {fehler && <p className="fehler" role="alert">{fehler}</p>}
+      {email.trim() !== (gemeinde.email ?? '') && (
+        <button className="btn ghost" disabled={laeuft}>
+          {laeuft ? 'Wird gespeichert …' : 'Mail speichern'}
+        </button>
+      )}
+    </form>
   )
 }

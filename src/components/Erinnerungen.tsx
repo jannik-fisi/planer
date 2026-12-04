@@ -105,3 +105,29 @@ export function ErinnerungenProfil({ meldung }: { meldung: (text: string) => voi
     </>
   )
 }
+
+/** Gast-Zugang (Gemeinden): Nachrichten bei neuen Kommentaren einschalten oder testen */
+export function NachrichtenKarteGast({ meldung }: { meldung: (text: string) => void }) {
+  const e = useErinnerungen(meldung)
+  if (e.stand === 'laedt' || e.stand === 'nicht-moeglich' || e.stand === 'blockiert') return null
+  if (e.stand === 'iphone-home')
+    return (
+      <div className="card note">
+        <b>Nachrichten aufs iPhone</b>
+        <p className="meta" style={{ display: 'block' }}>
+          Geht nur in der installierten App: In Safari unten auf <b>Teilen</b> → <b>Zum Home-Bildschirm</b>. Dann die App vom Home-Bildschirm
+          öffnen, mit eurem Code anmelden und hier „Nachrichten einschalten“.
+        </p>
+      </div>
+    )
+  return (
+    <button className="alertbtn" disabled={e.laeuft} onClick={() => void (e.stand === 'an' ? e.testen() : e.einschalten())}>
+      <Icon name="bell" />
+      <span>
+        <b>{e.stand === 'an' ? 'Nachricht testen' : 'Nachrichten einschalten'}</b>
+        <br />
+        <small>{e.laeuft ? 'Einen Moment …' : e.stand === 'an' ? 'So erscheint ein neuer Kommentar auf dem Handy' : 'Bei neuen Kommentaren kommt eine Nachricht aufs Handy'}</small>
+      </span>
+    </button>
+  )
+}

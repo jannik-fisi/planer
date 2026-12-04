@@ -417,6 +417,34 @@ if (g2.c) {
   const auf = await g2.c.from('aufgaben').select('titel, gemeinde_id').eq('id', freieAufgabe.data?.id).maybeSingle()
   pruefe(auf.data?.gemeinde_id === neuG.body.gemeinde_id, 'Übernommene Aufgaben bleiben bei der Gemeinde (neues Konto, gleiche Gemeinde)')
 }
+// Paket 3b: neuer Kommentar → Gemeinde bekommt eine Mail (Auslöser in der Datenbank → Funktion „erinnerungen“)
+const GEMEINDE_MAIL = 'gemeinde-josef@e2e.invalid'
+const kontakt = await leitung.c.from('gemeinde_kontakte').upsert({ gemeinde_id: neuG.body.gemeinde_id, email: GEMEINDE_MAIL })
+pruefe(!kontakt.error, 'Leitung trägt die Mail-Adresse der Gemeinde ein', kontakt.error?.message)
+if (g2.c) {
+  const sichtbar = await g2.c.from('gemeinde_kontakte').select('email')
+  pruefe((sichtbar.data ?? []).length === 0, 'Die Gemeinde selbst sieht die Kontakt-Adressen nicht')
+}
+const vorher = await zaehle(GEMEINDE_MAIL, 'Neuer Kommentar')
+const kLeitung = await leitung.c.from('kommentare').insert({ aufgabe_id: freieAufgabe.data?.id, text: 'Super, danke! Bitte bis Freitag Bescheid geben.' }).select('id').single()
+pruefe(!kLeitung.error, 'Leitung antwortet auf den Kommentar der Gemeinde', kLeitung.error?.message)
+const kMail = await warteAufMail(GEMEINDE_MAIL, 'Neuer Kommentar', vorher, 30)
+pruefe(!!kMail, 'Die Gemeinde bekommt sofort eine Mail zum neuen Kommentar')
+if (kMail) {
+  const t = await mailText(kMail.ID)
+  pruefe(t.includes('E2E Kuchen backen') && t.includes('Bitte bis Freitag Bescheid geben.') && t.includes('/veranstaltungen/'),
+    'Die Mail nennt Aufgabe, Kommentar und den Link zur App', t.slice(0, 300))
+}
+const markiert = await admin.from('kommentare').select('benachrichtigt_am').eq('id', kLeitung.data?.id).maybeSingle()
+pruefe(!!markiert.data?.benachrichtigt_am, 'Der Kommentar ist als „benachrichtigt“ vermerkt (nur einmal)')
+if (g2.c) {
+  const nochmal = await zaehle(GEMEINDE_MAIL, 'Neuer Kommentar')
+  const kGast = await g2.c.from('kommentare').insert({ aufgabe_id: freieAufgabe.data?.id, text: 'Machen wir!' })
+  pruefe(!kGast.error, 'Gast antwortet', kGast.error?.message)
+  await pause(5000)
+  pruefe((await zaehle(GEMEINDE_MAIL, 'Neuer Kommentar')) === nochmal, 'Wer selbst schreibt, bekommt keine Mail dazu')
+}
+
 await leitung.c.from('gemeinden').update({ gesperrt: true }).eq('id', neuG.body.gemeinde_id)
 const gesperrt = await gaeste(null, { aktion: 'anmelden', code: nc.body.code })
 pruefe(gesperrt.status === 403, 'Gesperrte Gemeinde kann sich nicht anmelden', JSON.stringify(gesperrt.body))
