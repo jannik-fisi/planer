@@ -10,10 +10,15 @@ export function useErinnerungen(meldung: (text: string) => void) {
   useEffect(pruefen, [pruefen])
   const los = (f: () => Promise<{ ok: boolean; text: string }>) => async () => {
     setLaeuft(true)
-    const r = await f()
-    setLaeuft(false)
-    meldung(r.text)
-    pruefen()
+    try {
+      const r = await f()
+      meldung(r.text)
+    } catch {
+      meldung('Das hat nicht geklappt. Bitte nochmal versuchen.')
+    } finally {
+      setLaeuft(false)
+      pruefen()
+    }
   }
   return { stand, laeuft, einschalten: los(einschalten), ausschalten: los(ausschalten), testen: los(testen) }
 }
