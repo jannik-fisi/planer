@@ -13,6 +13,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { einzeilig, MailFehler, mailSenden, type Mail } from '../_shared/postausgang.ts'
+import { appAdresse } from '../_shared/gemeinden.ts'
 
 // ---------------------------------------------------------------------------
 // Einstellungen
@@ -86,20 +87,35 @@ type Kontext = {
   ich: { id: string; name: string; ist_leitung: boolean; ist_technik: boolean }
 }
 
-/** Alles, was für eine Mail zur Anfrage gebraucht wird. Prüft, dass es eine Ansprechperson mit Mail gibt. */
+/** Alles, was für eine Mail zur Anfrage gebraucht wird.
+ *  Empfänger: die Ansprechperson mit Mail-Adresse – sonst (seit 05.12.2026) die Gemeinde, von der die Anfrage kommt,
+ *  mit ihrer hinterlegten Mail-Adresse. */
 async function ladeAnfrage(admin: SupabaseClient, id: unknown) {
   if (typeof id !== 'string') throw new Hinweis(400, 'Veranstaltung fehlt.')
   const [v, k, t] = await Promise.all([
     admin.from('veranstaltungen').select('id, titel, datum').eq('id', id).maybeSingle(),
     admin.from('ansprechpersonen').select('name, email').eq('veranstaltung_id', id).maybeSingle(),
-    admin.from('technik_anfragen').select('status, zustaendig_id, ablehnungsgrund').eq('veranstaltung_id', id).maybeSingle(),
+    admin.from('technik_anfragen').select('status, zustaendig_id, ablehnungsgrund, angefragt_von_gemeinde').eq('veranstaltung_id', id).maybeSingle(),
   ])
   if (v.error || k.error || t.error) {
     console.error('mails: Anfrage nicht lesbar', v.error ?? k.error ?? t.error)
     throw new Hinweis(500, 'Die Anfrage konnte nicht geladen werden.')
   }
   if (!v.data) throw new Hinweis(404, 'Diese Veranstaltung gibt es nicht (mehr).')
-  return { v: v.data as { id: string; titel: string; datum: string }, kontakt: k.data as { name: string | null; email: string | null } | null, technik: t.data }
+  let kontakt = k.data as { name: string | null; email: string | null } | null
+  let gemeinde: { id: string; name: string; email: string | null } | null = null
+  const gid = t.data?.angefragt_von_gemeinde as string | null | undefined
+  if (gid) {
+    const [g, gk] = await Promise.all([
+      admin.from('gemeinden').select('id, name, gesperrt').eq('id', gid).maybeSingle(),
+      admin.from('gemeinde_kontakte').select('email').eq('gemeinde_id', gid).maybeSingle(),
+    ])
+    if (g.data && !g.data.gesperrt) {
+      gemeinde = { id: g.data.id, name: g.data.name, email: gk.data?.email ?? null }
+      if (!kontakt?.email && gemeinde.email) kontakt = { name: gemeinde.name, email: gemeinde.email }
+    }
+  }
+  return { v: v.data as { id: string; titel: string; datum: string }, kontakt, technik: t.data, gemeinde }
 }
 
 const anrede = (name: string | null | undefined) => `Hallo${name ? ` ${einzeilig(name)}` : ''},\n\n`
@@ -167,19 +183,33 @@ async function rueckfrage({ admin, ich }: Kontext, b: Record<string, unknown>) {
   const frage = typeof b.text === 'string' ? b.text.trim() : ''
   if (!frage) throw new Hinweis(400, 'Schreib zuerst deine Frage.')
   if (frage.length > 3000) throw new Hinweis(400, 'Die Frage ist zu lang (höchstens 3000 Zeichen).')
-  const { v, kontakt } = await ladeAnfrage(admin, b.veranstaltung_id)
+  const { v, kontakt, gemeinde } = await ladeAnfrage(admin, b.veranstaltung_id)
+  // Anfrage einer Gemeinde ohne Mail-Adresse: Rückfrage nur in ihrer App (mit Handy-Nachricht)
+  if (!kontakt?.email && gemeinde) {
+    await vermerken(admin, v.id, 'rueckfrage', frage, ich.id)
+    return { gesendet: false, meldung: `${gemeinde.name} hat keine Mail-Adresse. Die Rückfrage steht in ihrer App, die Antwort erscheint hier.` }
+  }
   if (!kontakt?.email) throw new Hinweis(409, 'Für die Ansprechperson ist keine E-Mail-Adresse eingetragen.')
   const ichMail = await personMitMail(admin, ich.id)
   if (!ichMail?.email) throw new Hinweis(409, 'Für dich ist keine E-Mail-Adresse eingetragen, an die Antworten gehen könnten.')
 
+  const anGemeinde = !!gemeinde && kontakt.email === gemeinde.email
+  const wieAntworten = anGemeinde
+    ? `Ihr könnt direkt im JuKi Planer antworten:\n${await appAdresse(admin)}veranstaltungen/${v.id}\n\nOder einfach auf diese Mail antworten, die Antwort geht direkt an mich.`
+    : 'Antwortet einfach auf diese Mail, die Antwort geht direkt an mich.'
   await senden({
     an: kontakt.email,
     betreff: `Rückfrage zu eurer Technik-Anfrage: ${v.titel} (${datumLang(v.datum)})`,
-    text: `${anrede(kontakt.name)}${frage}\n\nAntwortet einfach auf diese Mail, die Antwort geht direkt an mich.\n\nViele Grüße\n${ichMail.name}, JuKi-Technik`,
+    text: `${anrede(kontakt.name)}${frage}\n\n${wieAntworten}\n\nViele Grüße\n${ichMail.name}, JuKi-Technik`,
     antwortAn: { name: ichMail.name, email: ichMail.email },
   })
   await vermerken(admin, v.id, 'rueckfrage', frage, ich.id)
-  return { gesendet: true, meldung: 'Rückfrage verschickt. Die Antwort kommt in dein Postfach.' }
+  return {
+    gesendet: true,
+    meldung: anGemeinde
+      ? `Rückfrage an ${gemeinde!.name} verschickt (App und Mail). Antworten aus der App erscheinen hier, Mail-Antworten kommen in dein Postfach.`
+      : 'Rückfrage verschickt. Die Antwort kommt in dein Postfach.',
+  }
 }
 
 async function protokoll({ admin, ich }: Kontext, b: Record<string, unknown>) {

@@ -38,7 +38,7 @@ const datumLang = (d: string) =>
   new Date(`${d}T12:00:00Z`).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' })
 const heuteBerlin = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })
 
-async function appAdresse(admin: SupabaseClient): Promise<string> {
+export async function appAdresse(admin: SupabaseClient): Promise<string> {
   const { data } = await admin.from('app_schluessel').select('wert').eq('name', 'app_url').maybeSingle()
   return (data?.wert ?? APP_STANDARD).replace(/\/?$/, '/')
 }
@@ -157,6 +157,37 @@ export async function einladungSenden(admin: SupabaseClient, gemeindeId: string,
     .eq('gemeinde_id', g.id)
     .eq('veranstaltung_id', v.id)
   if (!count) return 'nicht mehr eingeladen'
+
+  // Technik-Anfrage dieser Gemeinde (selbst in der App gestellt oder von der JuKi für sie eingetragen):
+  // statt „ihr seid dabei“ eine Eingangsbestätigung
+  const { data: eigene } = await admin
+    .from('technik_anfragen')
+    .select('veranstaltung_id, veranstaltungen(erstellt_von)')
+    .eq('veranstaltung_id', v.id)
+    .eq('angefragt_von_gemeinde', g.id)
+    .maybeSingle()
+  if (eigene) {
+    const vonJuki = !!(eigene.veranstaltungen as unknown as { erstellt_von: string | null } | null)?.erstellt_von
+    if (vonJuki && (await willkommenSenden(admin, g.id, true))) return 'Willkommens-Mail (mit Anfrage)'
+    const app = await appAdresse(admin)
+    await mailSenden({
+      an: g.email,
+      betreff: `Technik-Anfrage eingegangen: ${einzeilig(v.titel)} am ${datumLang(v.datum)}`,
+      text:
+        `Hallo ${g.name},
+
+` +
+        `eure Technik-Anfrage für „${einzeilig(v.titel)}“ am ${datumLang(v.datum)} ist bei der JuKi-Technik eingegangen.
+
+` +
+        `Den Stand und mögliche Rückfragen seht ihr im JuKi Planer – dort könnt ihr auch direkt antworten:
+${app}veranstaltungen/${v.id}
+
+` +
+        `Sobald jemand aus der Technik die Anfrage annimmt, bekommt ihr Bescheid.`,
+    })
+    return 'Eingangsbestätigung Technik-Anfrage'
+  }
 
   if (await willkommenSenden(admin, g.id, true)) return 'Willkommens-Mail (mit Einladung)'
   const { data: k } = await admin.from('gemeinde_kontakte').select('willkommen_am').eq('gemeinde_id', g.id).maybeSingle()
