@@ -1318,6 +1318,54 @@ select test.erlaubt($$update public.gemeinde_kontakte set email = 'nord2@test.in
   'Leitung ändert die Mail-Adresse weiterhin');
 reset role;
 
+-- ---------------------------------------------------------------------------
+-- Gemeinden fragen selbst Technik an, Rückfragen in der App (05.12.2026)
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Anfragen von Gemeinden'
+select test.als('Nord');
+select test.erlaubt($$select public.gast_anfrage_eintragen('T Krippenspiel Nord', current_date + 9, 'Gemeindehaus', '2 Mikros', 'Frau Test', '0170 0000000')$$,
+  'Gemeinde fragt selbst Technik an');
+select test.pruefe(test.anzahl($$select * from public.technik_anfragen t join public.veranstaltungen v on v.id = t.veranstaltung_id
+  where v.titel = 'T Krippenspiel Nord' and t.angefragt_von_gemeinde = 'e2000000-0000-4000-8000-000000000001' and t.status = 'angefragt'$$) = 1,
+  '… die Anfrage steht bei der Technik, angefragt von der Gemeinde');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 1, '… und die Gemeinde sieht sie');
+select test.pruefe(test.anzahl($$select * from public.ansprechpersonen$$) = 0, '… die Ansprechperson sieht die Gemeinde nicht');
+select test.verboten($$select public.gast_anfrage_eintragen('T Zu spät', current_date - 1, '', 'Ton')$$, 'Keine Anfragen für vergangene Tage');
+select test.verboten($$select public.gast_anfrage_eintragen('', current_date + 3, '', 'Ton')$$, 'Ohne Titel keine Anfrage');
+select test.verboten($$insert into public.anfrage_mails (veranstaltung_id, art, text)
+  select id, 'antwort', 'x' from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$, 'Gemeinden schreiben nicht direkt in den Mailverlauf');
+reset role;
+select test.als('Mia');
+select test.verboten($$select public.gast_anfrage_eintragen('T Mia', current_date + 3, '', 'Ton')$$, 'Mitglieder nutzen dafür „+ Anfrage“, nicht den Gast-Weg');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 0, 'Mitglieder ohne Technik sehen die Gemeinde-Anfrage nicht');
+reset role;
+select test.als('Tim');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 1, 'Technik sieht die Gemeinde-Anfrage');
+select test.pruefe(test.anzahl($$select * from public.ansprechpersonen a join public.veranstaltungen v on v.id = a.veranstaltung_id
+  where v.titel = 'T Krippenspiel Nord' and a.handy = '0170 0000000'$$) = 1, '… samt Ansprechperson vor Ort');
+reset role;
+-- Rückfrage wie vom Server (Funktion „mails“) eingetragen
+insert into public.anfrage_mails (veranstaltung_id, art, text, person_id)
+  select id, 'rueckfrage', 'T Braucht ihr auch Licht?', 'e1000000-0000-4000-8000-000000000002' from public.veranstaltungen where titel = 'T Krippenspiel Nord';
+select test.als('Nord');
+select test.pruefe(test.anzahl($$select * from public.gast_offene_rueckfragen()$$) = 1, 'Gemeinde sieht: eine Rückfrage wartet');
+select test.pruefe((select von from public.gast_rueckfragen((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord')) limit 1) = 'T Tim',
+  'Gemeinde liest die Rückfrage mit Namen');
+select test.erlaubt($$select public.gast_antworten((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord'), 'Ja, zwei Strahler')$$,
+  'Gemeinde antwortet in der App');
+select test.pruefe(test.anzahl($$select * from public.gast_offene_rueckfragen()$$) = 0, '… danach wartet keine Rückfrage mehr');
+select test.verboten($$select public.gast_antworten('e3000000-0000-4000-8000-000000000003', 'x')$$, 'Antworten nur zu eigenen Anfragen');
+reset role;
+select test.als('Süd');
+select test.pruefe(test.anzahl($$select * from public.gast_rueckfragen((select veranstaltung_id from public.technik_anfragen
+  where angefragt_von_gemeinde = 'e2000000-0000-4000-8000-000000000001' limit 1))$$) = 0, 'Andere Gemeinden lesen keine fremden Rückfragen');
+reset role;
+select test.als('Tim');
+select test.pruefe(test.anzahl($$select * from public.anfrage_mails where gemeinde_id = 'e2000000-0000-4000-8000-000000000001' and art = 'antwort'$$) = 1,
+  'Technik sieht die Antwort der Gemeinde im Verlauf');
+reset role;
+
 \echo
 do $$
 declare n int; f text;

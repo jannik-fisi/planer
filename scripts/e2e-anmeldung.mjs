@@ -464,6 +464,39 @@ const einmalCode = await gaeste(null, { aktion: 'anmelden', code: einmal.body.co
 pruefe(einmalCode.status === 401, '… der Code gilt nicht mehr', `Status ${einmalCode.status}`)
 const freiWieder = await admin.from('aufgaben').select('gemeinde_id').eq('id', einmalAufgabe.data?.id).single()
 pruefe(!!freiWieder.data && freiWieder.data.gemeinde_id === null, '… ihre Aufgabe ist wieder frei')
+
+// Gemeinde fragt selbst Technik an, Rückfrage + Antwort in der App (05.12.2026)
+const paulGast = await alsGast(gMail.body.code)
+pruefe(!!paulGast.c, 'St. Paul meldet sich mit Code an', paulGast.fehler ?? JSON.stringify(paulGast.r?.body))
+if (paulGast.c) {
+  const eingangVorher = await zaehle(WILLKOMMEN, 'Technik-Anfrage eingegangen')
+  const ga = await paulGast.c.rpc('gast_anfrage_eintragen', { p_titel: 'E2E Krippenspiel', p_datum: bald, p_ort: 'Gemeindehaus', p_was: '2 Mikros, Boxen', p_kontakt_name: null, p_kontakt_handy: null })
+  pruefe(!ga.error && !!ga.data, 'Gemeinde fragt in der App Technik an', ga.error?.message)
+  const gaId = ga.data
+  const eingang = await warteAufMail(WILLKOMMEN, 'Technik-Anfrage eingegangen', eingangVorher, 30)
+  pruefe(!!eingang, 'Die Gemeinde bekommt eine Eingangsbestätigung per Mail')
+  const gaT = await admin.from('technik_anfragen').select('angefragt_von_gemeinde, status').eq('veranstaltung_id', gaId).maybeSingle()
+  pruefe(gaT.data?.angefragt_von_gemeinde === gMail.body.gemeinde_id && gaT.data?.status === 'angefragt', '… die Anfrage liegt bei der Technik')
+
+  const rfVorher = await zaehle(WILLKOMMEN, 'Rückfrage zu eurer Technik-Anfrage')
+  const rfG = await mailsAufruf(leitung.sitzung, { aktion: 'rueckfrage', veranstaltung_id: gaId, text: 'Braucht ihr auch Licht?' })
+  pruefe(rfG.status === 200 && rfG.body.gesendet === true, 'Technik stellt der Gemeinde eine Rückfrage', JSON.stringify(rfG.body))
+  const rfMail = await warteAufMail(WILLKOMMEN, 'Rückfrage zu eurer Technik-Anfrage', rfVorher, 20)
+  const rfText = rfMail ? await mailText(rfMail.ID) : ''
+  pruefe(rfText.includes('Braucht ihr auch Licht?') && rfText.includes(`/veranstaltungen/${gaId}`), '… sie kommt per Mail mit Link zum Antworten in der App', rfText.slice(0, 300))
+  const offen = await paulGast.c.rpc('gast_offene_rueckfragen')
+  pruefe((offen.data ?? []).includes(gaId), '… und steht in der App der Gemeinde')
+  const ant = await paulGast.c.rpc('gast_antworten', { p_veranstaltung: gaId, p_text: 'Ja, zwei Strahler bitte' })
+  pruefe(!ant.error, 'Gemeinde antwortet in der App', ant.error?.message)
+  const verlauf = await leitung.c.from('anfrage_mails').select('art, text, gemeinde_id').eq('veranstaltung_id', gaId).order('erstellt_am')
+  pruefe((verlauf.data ?? []).some((m) => m.art === 'antwort' && m.gemeinde_id === gMail.body.gemeinde_id), 'Technik sieht die Antwort im Verlauf', JSON.stringify(verlauf.data))
+
+  const anVorher = await zaehle(WILLKOMMEN, 'Technik-Anfrage angenommen')
+  await leitung.c.from('technik_anfragen').update({ status: 'angenommen', zustaendig_id: leitungPerson.data.id }).eq('veranstaltung_id', gaId)
+  const st = await mailsAufruf(leitung.sitzung, { aktion: 'status', veranstaltung_id: gaId })
+  pruefe(st.status === 200 && st.body.gesendet === true && !!(await warteAufMail(WILLKOMMEN, 'Technik-Anfrage angenommen', anVorher, 20)),
+    'Annahme geht per Mail an die Gemeinde (ohne eigene Ansprechperson)', JSON.stringify(st.body))
+}
 const gFalsch = await gaeste(null, { aktion: 'anmelden', code: 'JUKI-AAAA-BBBB-CCCC' })
 pruefe(gFalsch.status === 401, 'Ein falscher Code wird abgelehnt', JSON.stringify(gFalsch.body))
 

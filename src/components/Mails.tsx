@@ -7,6 +7,13 @@ import { MAIL_ART, mailSchicken, type AnfrageMail } from '../lib/mails'
 
 export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten; ich: IchKurz; meldung: (text: string) => Promise<void> }) {
   const kontakt = d.ansprechpersonen.get(v.id)
+  // Anfrage einer Gemeinde: Rückfragen gehen in ihre App (+ Mail, falls hinterlegt), Antworten kommen aus der App
+  const gemeindeId = d.technik.get(v.id)?.angefragtVonGemeinde ?? null
+  const gemeindeName = gemeindeId ? (d.gemeinden.get(gemeindeId) ?? 'die Gemeinde') : null
+  const [gemeindeMail, setGemeindeMail] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (gemeindeId) void supabase.rpc('gemeinde_hat_mail', { p_gemeinde: gemeindeId }).then(({ data }) => setGemeindeMail(data === true))
+  }, [gemeindeId])
   const [mails, setMails] = useState<AnfrageMail[] | null>(null)
   const [frage, setFrage] = useState('')
   const [antwort, setAntwort] = useState('')
@@ -16,17 +23,18 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
   const laden = useCallback(async () => {
     const { data } = await supabase
       .from('anfrage_mails')
-      .select('id, art, text, person_id, erstellt_am')
+      .select('id, art, text, person_id, gemeinde_id, erstellt_am')
       .eq('veranstaltung_id', v.id)
       .order('erstellt_am')
-    setMails((data ?? []).map((m) => ({ id: m.id, art: m.art, text: m.text, personId: m.person_id, erstelltAm: m.erstellt_am })))
+    setMails((data ?? []).map((m) => ({ id: m.id, art: m.art, text: m.text, personId: m.person_id, gemeindeId: m.gemeinde_id, erstelltAm: m.erstellt_am })))
   }, [v.id])
   useEffect(() => {
     void laden()
   }, [laden, d])
 
-  if (!kontakt) return null
-  if (!kontakt.email)
+  const mitMail = !!kontakt?.email || (!!gemeindeId && gemeindeMail === true)
+  if (!kontakt && !gemeindeId) return null
+  if (!gemeindeId && kontakt && !kontakt.email)
     return (
       <p className="meta hinweis-text">
         Für die Ansprechperson ist keine E-Mail-Adresse eingetragen. Es gehen keine automatischen Mails raus, Rückfragen bitte per
@@ -67,7 +75,7 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
 
   return (
     <>
-      <h3>Mails an {kontakt.name ?? kontakt.email}</h3>
+      <h3>{gemeindeId && !kontakt?.email ? `Nachrichten mit ${gemeindeName}` : `Mails an ${kontakt?.name ?? kontakt?.email}`}</h3>
       <div className="card">
         {(mails ?? []).map((m) => (
           <div className="cm" key={m.id}>
@@ -79,6 +87,7 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
               <span className="meta" style={{ display: 'inline' }}>
                 {datumKurz(m.erstelltAm)}
                 {m.personId ? ` · ${m.personId === ich.id ? 'du' : personName(d, m.personId)}` : ''}
+                {m.gemeindeId ? ` · ${d.gemeinden.get(m.gemeindeId) ?? 'Gemeinde'} (in der App)` : ''}
               </span>
               <p>{m.text}</p>
               {m.art === 'antwort' && (m.personId === ich.id || ich.istTechnik) && (
@@ -89,23 +98,29 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
             </div>
           </div>
         ))}
-        {mails && !mails.length && <div className="empty">Noch keine Mails</div>}
+        {mails && !mails.length && <div className="empty">{gemeindeId ? 'Noch keine Nachrichten' : 'Noch keine Mails'}</div>}
         {!mails && <div className="empty">Wird geladen …</div>}
       </div>
       <p className="meta hinweis-text">
-        Bei Angenommen, Geplant und Abgelehnt geht automatisch eine Mail an die Ansprechperson, ebenso das Leih-Protokoll.
+        {gemeindeId && !kontakt?.email
+          ? gemeindeMail
+            ? `Die Anfrage kommt von ${gemeindeName}. Rückfragen erscheinen in ihrer App und gehen per Mail an die hinterlegte Adresse; Angenommen, Geplant und Abgelehnt ebenfalls per Mail.`
+            : `Die Anfrage kommt von ${gemeindeName}. Für die Gemeinde ist keine Mail-Adresse hinterlegt – Rückfragen erscheinen nur in ihrer App.`
+          : 'Bei Angenommen, Geplant und Abgelehnt geht automatisch eine Mail an die Ansprechperson, ebenso das Leih-Protokoll.'}
       </p>
       {ich.istTechnik && (
         <form className="card form" style={{ marginTop: 10 }} onSubmit={rueckfrage}>
           <label>
-            Rückfrage per Mail
+            {gemeindeId && !kontakt?.email ? `Rückfrage an ${gemeindeName}${mitMail ? ' (App + Mail)' : ' (in ihrer App)'}` : 'Rückfrage per Mail'}
             <textarea rows={3} value={frage} maxLength={3000} onChange={(e) => setFrage(e.target.value)} placeholder="z. B. Meint ihr mit Ton Mikros oder nur Boxen?" />
           </label>
           <button className="btn" disabled={laeuft}>
             {laeuft ? 'Wird verschickt …' : 'Rückfrage senden'}
           </button>
           <p className="meta" style={{ display: 'block', margin: '4px 0 0' }}>
-            Antworten kommen in dein eigenes Postfach. Wichtiges kannst du hier festhalten:
+            {gemeindeId && !kontakt?.email
+              ? 'Antworten aus der App erscheinen hier. Kommt eine Antwort per Mail in dein Postfach, kannst du sie hier festhalten:'
+              : 'Antworten kommen in dein eigenes Postfach. Wichtiges kannst du hier festhalten:'}
           </p>
           <textarea rows={3} value={antwort} maxLength={5000} onChange={(e) => setAntwort(e.target.value)} placeholder="Antwort hier einfügen" aria-label="Antwort der Ansprechperson" />
           <button type="button" className="btn ghost" disabled={laeuft} onClick={() => void uebernehmen()}>

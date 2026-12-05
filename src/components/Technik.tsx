@@ -103,7 +103,8 @@ export function TechnikReiter({
   const technik = ich.istTechnik
   const vorbei = tageBis(v.datum) < 0
 
-  const kontaktMail = !!d.ansprechpersonen.get(v.id)?.email
+  // Mail an die Ansprechperson – oder an die Gemeinde, von der die Anfrage kommt (der Server prüft, ob sie eine Adresse hat)
+  const kontaktMail = !!d.ansprechpersonen.get(v.id)?.email || !!t?.angefragtVonGemeinde
   // mail = true: Nach der Änderung bekommt die Ansprechperson automatisch eine Mail (Angenommen/Geplant/Abgelehnt)
   const los = async (aktion: () => PromiseLike<{ error: { code?: string; message?: string } | null }>, ok: string, mail = false) => {
     setLaeuft(true)

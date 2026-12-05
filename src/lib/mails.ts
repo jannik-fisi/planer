@@ -20,6 +20,7 @@ export type AnfrageMail = {
   art: 'annahme' | 'zusage' | 'absage' | 'rueckfrage' | 'antwort' | 'protokoll'
   text: string
   personId: string | null
+  gemeindeId: string | null
   erstelltAm: string
 }
 

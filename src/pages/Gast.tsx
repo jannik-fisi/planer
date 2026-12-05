@@ -79,7 +79,12 @@ const meineVeranstaltungen = (d: Daten, gast: Gast) => {
 }
 
 function GastStart({ gast }: { gast: Gast }) {
-  const { daten: d, fehler } = useDaten()
+  const { daten: d, fehler, laden } = useDaten()
+  const [anfrageNeu, setAnfrageNeu] = useState(false)
+  const [fragen, setFragen] = useState<string[]>([])
+  useEffect(() => {
+    if (d) void supabase.rpc('gast_offene_rueckfragen').then(({ data }) => setFragen(((data ?? []) as string[]).filter(Boolean)))
+  }, [d])
   const alle = d ? meineVeranstaltungen(d, gast) : []
   const kommend = alle.filter((v) => tageBis(v.datum) >= 0)
   const vorbei = alle.filter((v) => tageBis(v.datum) < 0).reverse()
@@ -94,6 +99,18 @@ function GastStart({ gast }: { gast: Gast }) {
         {fehler && <div className="card note">Die Daten konnten nicht geladen werden. Bist du online?</div>}
         {!d && !fehler && <div className="card empty">Wird geladen …</div>}
         {d && <NachrichtenKarteGast meldung={zeigeMeldung} />}
+        {d &&
+          fragen.map((id) => {
+            const v = d.veranstaltungen.find((x) => x.id === id)
+            return v ? (
+              <Link key={id} to={`/veranstaltungen/${id}`} className="card note" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
+                <b>Die Technik hat eine Frage</b>
+                <p className="meta" style={{ display: 'block', margin: '4px 0 0' }}>
+                  Zu „{v.titel}“. Antippen und direkt in der App antworten.
+                </p>
+              </Link>
+            ) : null
+          })}
         {d && soGehts && (
           <SoGehtsKarte
             verstanden={() => {
@@ -132,6 +149,10 @@ function GastStart({ gast }: { gast: Gast }) {
               ))}
               {!kommend.length && <div className="empty">Gerade ist eure Gemeinde zu keiner kommenden Veranstaltung eingeladen.</div>}
             </div>
+            <button className="btn ghost wide" style={{ marginTop: 10 }} onClick={() => setAnfrageNeu(true)}>
+              + Technik anfragen
+            </button>
+            <p className="meta hinweis-text">Ihr braucht Ton, Licht oder Beamer von der JuKi? Hier anfragen, die Technik meldet sich.</p>
             {vorbei.length > 0 && (
               <>
                 <h3>Vorbei</h3>
@@ -152,8 +173,110 @@ function GastStart({ gast }: { gast: Gast }) {
           </>
         )}
       </main>
+      <GastAnfrageSheet
+        offen={anfrageNeu}
+        schliessen={() => setAnfrageNeu(false)}
+        fertig={async (text) => {
+          setAnfrageNeu(false)
+          zeigeMeldung(text)
+          await laden()
+        }}
+      />
       {meldung}
     </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Gemeinde fragt selbst Technik an (Owner, 05.12.2026)
+// ---------------------------------------------------------------------------
+
+function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schliessen: () => void; fertig: (text: string) => Promise<void> }) {
+  const [titel, setTitel] = useState('')
+  const [datum, setDatum] = useState('')
+  const [ort, setOrt] = useState('')
+  const [was, setWas] = useState('')
+  const [name, setName] = useState('')
+  const [handy, setHandy] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  useEffect(() => {
+    if (offen) {
+      setTitel('')
+      setDatum('')
+      setOrt('')
+      setWas('')
+      setName('')
+      setHandy('')
+      setFehler('')
+    }
+  }, [offen])
+
+  const senden = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!titel.trim() || !datum || !was.trim()) return setFehler('Bitte ausfüllen: was stattfindet, wann und was ihr braucht.')
+    if (datum < heute()) return setFehler('Das Datum liegt in der Vergangenheit.')
+    setLaeuft(true)
+    setFehler('')
+    const { error } = await supabase.rpc('gast_anfrage_eintragen', {
+      p_titel: titel.trim(),
+      p_datum: datum,
+      p_ort: ort.trim(),
+      p_was: was.trim(),
+      p_kontakt_name: name.trim() || null,
+      p_kontakt_handy: handy.trim() || null,
+    })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await fertig('Anfrage ist bei der JuKi-Technik. Ihr seht den Stand bei der Veranstaltung und bekommt Bescheid.')
+  }
+
+  return (
+    <Sheet titel="Technik anfragen" offen={offen} schliessen={schliessen}>
+      <form className="form" style={{ padding: '8px 0 0' }} onSubmit={senden} noValidate>
+        <label>
+          Was findet statt?
+          <input value={titel} maxLength={120} onChange={(e) => setTitel(e.target.value)} placeholder="z. B. Krippenspiel" />
+        </label>
+        <label>
+          Wann?
+          <input type="date" value={datum} min={heute()} onChange={(e) => setDatum(e.target.value)} />
+        </label>
+        <label>
+          Wo?
+          <input value={ort} maxLength={120} onChange={(e) => setOrt(e.target.value)} placeholder="z. B. Gemeindehaus St. Josef" />
+        </label>
+        <label>
+          Was braucht ihr?
+          <textarea
+            rows={4}
+            value={was}
+            maxLength={2000}
+            onChange={(e) => setWas(e.target.value)}
+            placeholder="z. B. 2 Mikros, Boxen, Beamer. Beginn 16 Uhr, Aufbau ab 14 Uhr."
+          />
+        </label>
+        <label>
+          Ansprechperson vor Ort (freiwillig)
+          <input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+        </label>
+        <input value={handy} maxLength={40} inputMode="tel" onChange={(e) => setHandy(e.target.value)} placeholder="Handynummer" aria-label="Handynummer der Ansprechperson" />
+        <p className="meta" style={{ margin: 0 }}>
+          Name und Nummer sieht nur die JuKi-Technik. Rückfragen kommen hier in der App (und per Mail, falls die JuKi eure Adresse hat).
+        </p>
+        {fehler && (
+          <p className="fehler" role="alert">
+            {fehler}
+          </p>
+        )}
+        <button className="btn" disabled={laeuft}>
+          {laeuft ? 'Wird gesendet …' : 'Anfrage senden'}
+        </button>
+        <button type="button" className="btn ghost" onClick={schliessen}>
+          Abbrechen
+        </button>
+      </form>
+    </Sheet>
   )
 }
 
@@ -185,6 +308,7 @@ function SoGehtsKarte({ verstanden }: { verstanden: () => void }) {
     ['Aufgabe übernehmen', <>Veranstaltung antippen, bei einer offenen Aufgabe auf <b>„Übernehmen“</b>. Ist sie erledigt: abhaken.</>],
     ['Termin zusagen', <>Bei Proben und Treffen auf <b>„Wir sind dabei“</b> tippen, dann weiß die JuKi Bescheid.</>],
     ['Fragen stellen', <>Aufgabe antippen und einen <b>Kommentar</b> schreiben. So sehen alle Beteiligten die Antwort.</>],
+    ['Technik anfragen', <>Unten auf <b>„+ Technik anfragen“</b>. Rückfragen der Technik beantwortet ihr direkt bei der Veranstaltung.</>],
   ]
   if (!installiert())
     punkte.push([
@@ -339,7 +463,7 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
 
         <GastTermineKarte v={v} d={d} gemeindeId={gast.gemeindeId} ausfuehren={(p, ok) => void ausfuehren(p, ok)} />
 
-        <GastTechnikKarte v={v} d={d} />
+        <GastTechnikKarte v={v} d={d} gast={gast} meldung={zeigeMeldung} />
 
         <h3>Aufgaben</h3>
         <div className="card">
@@ -447,7 +571,7 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
 }
 
 /** Stand der Technik-Anfrage (die meisten Anfragen von außen kommen von Gemeinden) */
-function GastTechnikKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
+function GastTechnikKarte({ v, d, gast, meldung }: { v: Veranstaltung; d: Daten; gast: Gast; meldung: (text: string) => void }) {
   const t = d.technik.get(v.id)
   if (!t) return null
   const vorOrt = d.vorOrt.filter((o) => o.veranstaltungId === v.id).map((o) => personName(d, o.personId))
@@ -466,6 +590,74 @@ function GastTechnikKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
         <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
           {text}
         </p>
+        {t.angefragtVonGemeinde === gast.gemeindeId && t.beschreibung && (
+          <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+            Eure Anfrage: {t.beschreibung}
+          </p>
+        )}
+      </div>
+      {t.angefragtVonGemeinde === gast.gemeindeId && <GastRueckfragen v={v} meldung={meldung} />}
+    </>
+  )
+}
+
+type Rueckfrage = { id: string; art: string; text: string; erstellt_am: string; von: string; von_uns: boolean }
+
+/** Rückfragen der Technik zur eigenen Anfrage – direkt in der App beantworten */
+function GastRueckfragen({ v, meldung }: { v: Veranstaltung; meldung: (text: string) => void }) {
+  const [liste, setListe] = useState<Rueckfrage[] | null>(null)
+  const [text, setText] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const laden = useCallback(async () => {
+    const { data } = await supabase.rpc('gast_rueckfragen', { p_veranstaltung: v.id })
+    setListe((data ?? []) as Rueckfrage[])
+  }, [v.id])
+  useEffect(() => {
+    void laden()
+  }, [laden])
+  if (!liste?.length) return null
+
+  const antworten = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!text.trim()) return setFehler('Schreibt zuerst eure Antwort.')
+    setLaeuft(true)
+    setFehler('')
+    const { error } = await supabase.rpc('gast_antworten', { p_veranstaltung: v.id, p_text: text.trim() })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    setText('')
+    meldung('Antwort ist bei der Technik.')
+    await laden()
+  }
+
+  return (
+    <>
+      <h3>Rückfragen der Technik</h3>
+      <div className="card">
+        {liste.map((m) => (
+          <div className="cm" key={m.id}>
+            <Avatar id={m.von} name={m.von} />
+            <div className="grow">
+              <b>{m.von_uns ? 'Ihr' : m.von}</b>{' '}
+              <span className="meta" style={{ display: 'inline' }}>
+                {datumKurz(m.erstellt_am)}
+              </span>
+              <p style={{ whiteSpace: 'pre-wrap' }}>{m.text}</p>
+            </div>
+          </div>
+        ))}
+        <form className="form" style={{ padding: '10px 0 0' }} onSubmit={antworten}>
+          <textarea rows={3} value={text} maxLength={3000} onChange={(e) => setText(e.target.value)} placeholder="Eure Antwort" aria-label="Eure Antwort" />
+          {fehler && (
+            <p className="fehler" role="alert">
+              {fehler}
+            </p>
+          )}
+          <button className="btn" disabled={laeuft}>
+            {laeuft ? 'Wird gesendet …' : 'Antworten'}
+          </button>
+        </form>
       </div>
     </>
   )

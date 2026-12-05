@@ -252,6 +252,60 @@ async function kommentarMelden(admin: SupabaseClient, kommentarId: string) {
  *  • alle mit Leitung + Technik
  * Nie die Person, die die Inventur abgeschlossen hat. Bestehende Planungen bleiben unverändert.
  */
+// ---------------------------------------------------------------------------
+// Technik-Anfragen von Gemeinden (Owner, 05.12.2026)
+// ---------------------------------------------------------------------------
+
+/** Alle aktiven Personen mit Technik-Rolle */
+async function technikLeute(admin: SupabaseClient): Promise<string[]> {
+  const { data } = await admin.from('personen').select('id').eq('ist_technik', true).is('entfernt_am', null)
+  return (data ?? []).map((p) => p.id as string)
+}
+
+/** Neue Anfrage aus dem Gast-Zugang → alle aus der Technik */
+async function anfrageNeuMelden(admin: SupabaseClient, veranstaltungId: string) {
+  const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
+  const { data: v } = await admin.from('veranstaltungen').select('id, titel, datum, anfrage_von').eq('id', veranstaltungId).maybeSingle()
+  if (!v) return { ...erg, grund: 'Veranstaltung nicht gefunden' }
+  const leute = await technikLeute(admin)
+  await anPersonen(
+    admin,
+    leute,
+    { titel: `Neue Technik-Anfrage${v.anfrage_von ? ` von ${einzeilig(v.anfrage_von)}` : ''}`, text: `${einzeilig(v.titel)} am ${datumKurz(v.datum)}`, url: `veranstaltungen/${v.id}`, tag: `anfrage-${v.id}` },
+    erg,
+  )
+  return erg
+}
+
+/** Rückfrage an eine Gemeinde → Gemeinde; Antwort einer Gemeinde → zuständige/vor Ort eingetragene Technik (sonst alle aus der Technik) */
+async function anfrageNachrichtMelden(admin: SupabaseClient, mailId: string) {
+  const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
+  const { data: m } = await admin.from('anfrage_mails').select('id, veranstaltung_id, art, text, person_id, gemeinde_id, erstellt_am').eq('id', mailId).maybeSingle()
+  if (!m) return { ...erg, grund: 'Nachricht nicht gefunden' }
+  if (Date.now() - new Date(m.erstellt_am).getTime() > 24 * 3600_000) return { ...erg, grund: 'zu alt' }
+  const [{ data: v }, { data: t }] = await Promise.all([
+    admin.from('veranstaltungen').select('id, titel, datum').eq('id', m.veranstaltung_id).maybeSingle(),
+    admin.from('technik_anfragen').select('zustaendig_id, angefragt_von_gemeinde').eq('veranstaltung_id', m.veranstaltung_id).maybeSingle(),
+  ])
+  if (!v || !t?.angefragt_von_gemeinde) return { ...erg, grund: 'keine Anfrage einer Gemeinde' }
+  const auszug = einzeilig(m.text).slice(0, 140)
+  if (m.art === 'rueckfrage') {
+    const { data: g } = await admin.from('gemeinden').select('gesperrt').eq('id', t.angefragt_von_gemeinde).maybeSingle()
+    if (!g || g.gesperrt) return { ...erg, grund: 'Gemeinde gesperrt' }
+    await anGemeinden(admin, [t.angefragt_von_gemeinde], { titel: `Rückfrage der Technik: ${einzeilig(v.titel)}`, text: auszug, url: `veranstaltungen/${v.id}`, tag: `rueckfrage-${v.id}` }, erg)
+    return erg
+  }
+  if (m.art === 'antwort' && m.gemeinde_id) {
+    const { data: vorOrt } = await admin.from('technik_vor_ort').select('person_id').eq('veranstaltung_id', v.id)
+    let an = [...new Set([t.zustaendig_id, ...(vorOrt ?? []).map((o) => o.person_id)].filter((x): x is string => !!x))]
+    if (!an.length) an = await technikLeute(admin)
+    const { data: g } = await admin.from('gemeinden').select('name').eq('id', m.gemeinde_id).maybeSingle()
+    await anPersonen(admin, an, { titel: `Antwort von ${einzeilig(g?.name ?? 'der Gemeinde')}: ${einzeilig(v.titel)}`, text: auszug, url: `veranstaltungen/${v.id}`, tag: `antwort-${v.id}` }, erg)
+    return erg
+  }
+  return { ...erg, grund: 'nichts zu melden' }
+}
+
 async function inventurMelden(admin: SupabaseClient, ichId: string, inventurId: string) {
   const { data: ich } = await admin.from('personen').select('ist_technik').eq('id', ichId).single()
   if (!ich?.ist_technik) throw new Hinweis(403, 'Das darf nur die Technik.')
@@ -555,6 +609,16 @@ Deno.serve(async (req) => {
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Hinweis(400, 'Welcher Kommentar?')
       const r = await kommentarMelden(admin, id)
       console.log('erinnerungen: Kommentar', JSON.stringify(r))
+      return antwort(200, { ok: true, ...r })
+    }
+
+    // Technik-Anfragen von Gemeinden: stößt die Datenbank an (gast_anfrage_eintragen, Auslöser „anfrage_nachricht_melden“)
+    if (body.aktion === 'anfrage_neu' || body.aktion === 'anfrage_nachricht') {
+      if (!(await jobTokenPasst(admin, req.headers.get('x-juki-job') ?? ''))) throw new Hinweis(401, 'Nicht erlaubt.')
+      const id = String(body.aktion === 'anfrage_neu' ? body.veranstaltung ?? '' : body.mail ?? '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Hinweis(400, 'Welche Anfrage?')
+      const r = body.aktion === 'anfrage_neu' ? await anfrageNeuMelden(admin, id) : await anfrageNachrichtMelden(admin, id)
+      console.log(`erinnerungen: ${body.aktion}`, JSON.stringify(r))
       return antwort(200, { ok: true, ...r })
     }
 
