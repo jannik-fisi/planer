@@ -134,7 +134,7 @@ language sql stable security definer set search_path = '' as $$
   where m.veranstaltung_id = p_veranstaltung
     and t.angefragt_von_gemeinde = privat.meine_gemeinde()
     and (m.art = 'rueckfrage' or (m.art = 'antwort' and m.gemeinde_id is not null))
-  order by m.erstellt_am
+  order by m.erstellt_am, (m.art = 'antwort')
 $$;
 revoke all on function public.gast_rueckfragen(uuid) from public, anon;
 grant execute on function public.gast_rueckfragen(uuid) to authenticated;
@@ -172,7 +172,8 @@ language sql stable security definer set search_path = '' as $$
     join public.technik_anfragen t on t.veranstaltung_id = m.veranstaltung_id
     where t.angefragt_von_gemeinde = privat.meine_gemeinde()
       and (m.art = 'rueckfrage' or (m.art = 'antwort' and m.gemeinde_id is not null))
-    order by m.veranstaltung_id, m.erstellt_am desc
+    -- bei gleicher Uhrzeit (z. B. in einem Zug eingetragen) zählt die Antwort als neuer
+    order by m.veranstaltung_id, m.erstellt_am desc, (m.art = 'antwort') desc
   ) x
   where x.art = 'rueckfrage'
 $$;
