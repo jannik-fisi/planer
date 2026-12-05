@@ -71,6 +71,18 @@ export function Heute() {
         ...hinweiseFuer(daten, ich),
       ]
     : []
+  // Anfragen aus dem Gast-Zugang, die noch niemand verteilt hat (nur Leitung)
+  if (ich.istLeitung && daten) {
+    for (const v of daten.veranstaltungen.filter((x) => x.anfrageStatus === 'offen').reverse()) {
+      hinweise.unshift({
+        key: `anfrage-${v.id}`,
+        farbe: 'acc',
+        titel: `Neue Anfrage${v.anfrageVon ? ` von ${v.anfrageVon}` : ''}: ${v.titel}`,
+        text: `${datumKurz(v.datum)} · bitte an Technik und/oder Helfende verteilen`,
+        ziel: `/veranstaltungen/${v.id}`,
+      })
+    }
+  }
   if (ich.istLeitung && offeneEinladungen > 0) {
     hinweise.unshift({
       key: 'einladungen',

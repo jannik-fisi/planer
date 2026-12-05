@@ -17,6 +17,7 @@ import { istTest } from '../lib/config'
 import { supabase } from '../lib/supabase'
 import { useAnmeldung, type Gast } from '../lib/anmeldung'
 import {
+  anfrageGemeinde,
   datumKurz,
   datumLang,
   faelligFarbe,
@@ -104,7 +105,7 @@ function GastStart({ gast }: { gast: Gast }) {
             const v = d.veranstaltungen.find((x) => x.id === id)
             return v ? (
               <Link key={id} to={`/veranstaltungen/${id}`} className="card note" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
-                <b>Die Technik hat eine Frage</b>
+                <b>Die JuKi hat eine Frage</b>
                 <p className="meta" style={{ display: 'block', margin: '4px 0 0' }}>
                   Zu „{v.titel}“. Antippen und direkt in der App antworten.
                 </p>
@@ -150,9 +151,9 @@ function GastStart({ gast }: { gast: Gast }) {
               {!kommend.length && <div className="empty">Gerade ist eure Gemeinde zu keiner kommenden Veranstaltung eingeladen.</div>}
             </div>
             <button className="btn ghost wide" style={{ marginTop: 10 }} onClick={() => setAnfrageNeu(true)}>
-              + Technik anfragen
+              + Anfrage stellen
             </button>
-            <p className="meta hinweis-text">Ihr braucht Ton, Licht oder Beamer von der JuKi? Hier anfragen, die Technik meldet sich.</p>
+            <p className="meta hinweis-text">Ihr braucht Technik (Ton, Licht, Beamer) oder helfende Hände von der JuKi? Hier anfragen, wir melden uns.</p>
             {vorbei.length > 0 && (
               <>
                 <h3>Vorbei</h3>
@@ -188,7 +189,7 @@ function GastStart({ gast }: { gast: Gast }) {
 }
 
 // ---------------------------------------------------------------------------
-// Gemeinde fragt selbst Technik an (Owner, 05.12.2026)
+// Gemeinde stellt selbst eine Anfrage (Owner, 05.12.2026): Technik und/oder Helfende; die Leitung verteilt
 // ---------------------------------------------------------------------------
 
 function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schliessen: () => void; fertig: (text: string) => Promise<void> }) {
@@ -196,6 +197,9 @@ function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schli
   const [datum, setDatum] = useState('')
   const [ort, setOrt] = useState('')
   const [was, setWas] = useState('')
+  const [technik, setTechnik] = useState(false)
+  const [helfen, setHelfen] = useState(false)
+  const [helfende, setHelfende] = useState('2')
   const [name, setName] = useState('')
   const [handy, setHandy] = useState('')
   const [fehler, setFehler] = useState('')
@@ -206,6 +210,9 @@ function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schli
       setDatum('')
       setOrt('')
       setWas('')
+      setTechnik(false)
+      setHelfen(false)
+      setHelfende('2')
       setName('')
       setHandy('')
       setFehler('')
@@ -216,6 +223,8 @@ function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schli
     e.preventDefault()
     if (!titel.trim() || !datum || !was.trim()) return setFehler('Bitte ausfüllen: was stattfindet, wann und was ihr braucht.')
     if (datum < heute()) return setFehler('Das Datum liegt in der Vergangenheit.')
+    const anzahl = helfen ? Number(helfende) : null
+    if (helfen && (!Number.isInteger(anzahl) || anzahl! < 1 || anzahl! > 100)) return setFehler('Bitte zwischen 1 und 100 Helfende angeben.')
     setLaeuft(true)
     setFehler('')
     const { error } = await supabase.rpc('gast_anfrage_eintragen', {
@@ -223,16 +232,18 @@ function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schli
       p_datum: datum,
       p_ort: ort.trim(),
       p_was: was.trim(),
+      p_technik: technik,
+      p_helfende: anzahl,
       p_kontakt_name: name.trim() || null,
       p_kontakt_handy: handy.trim() || null,
     })
     setLaeuft(false)
     if (error) return setFehler(fehlerText(error))
-    await fertig('Anfrage ist bei der JuKi-Technik. Ihr seht den Stand bei der Veranstaltung und bekommt Bescheid.')
+    await fertig('Anfrage ist bei der JuKi. Ihr seht den Stand bei der Veranstaltung und bekommt Bescheid.')
   }
 
   return (
-    <Sheet titel="Technik anfragen" offen={offen} schliessen={schliessen}>
+    <Sheet titel="Anfrage stellen" offen={offen} schliessen={schliessen}>
       <form className="form" style={{ padding: '8px 0 0' }} onSubmit={senden} noValidate>
         <label>
           Was findet statt?
@@ -246,14 +257,35 @@ function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schli
           Wo?
           <input value={ort} maxLength={120} onChange={(e) => setOrt(e.target.value)} placeholder="z. B. Gemeindehaus St. Josef" />
         </label>
+        <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: 6 }}>
+          <legend className="meta">Was braucht ihr von der JuKi? (freiwillig, die JuKi entscheidet)</legend>
+          <label className="cb">
+            <input type="checkbox" checked={technik} onChange={(e) => setTechnik(e.target.checked)} /> Technik (Ton, Licht, Beamer)
+          </label>
+          <label className="cb">
+            <input type="checkbox" checked={helfen} onChange={(e) => setHelfen(e.target.checked)} /> Helfende Hände
+            {helfen && (
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={100}
+                value={helfende}
+                onChange={(e) => setHelfende(e.target.value)}
+                aria-label="Wie viele Helfende?"
+                style={{ width: 80, height: 40 }}
+              />
+            )}
+          </label>
+        </fieldset>
         <label>
-          Was braucht ihr?
+          Was genau?
           <textarea
             rows={4}
             value={was}
             maxLength={2000}
             onChange={(e) => setWas(e.target.value)}
-            placeholder="z. B. 2 Mikros, Boxen, Beamer. Beginn 16 Uhr, Aufbau ab 14 Uhr."
+            placeholder="z. B. 2 Mikros und Beamer, 4 Leute für Aufbau. Beginn 16 Uhr, Aufbau ab 14 Uhr."
           />
         </label>
         <label>
@@ -262,7 +294,7 @@ function GastAnfrageSheet({ offen, schliessen, fertig }: { offen: boolean; schli
         </label>
         <input value={handy} maxLength={40} inputMode="tel" onChange={(e) => setHandy(e.target.value)} placeholder="Handynummer" aria-label="Handynummer der Ansprechperson" />
         <p className="meta" style={{ margin: 0 }}>
-          Name und Nummer sieht nur die JuKi-Technik. Rückfragen kommen hier in der App (und per Mail, falls die JuKi eure Adresse hat).
+          Name und Nummer sieht nur die JuKi. Rückfragen kommen hier in der App (und per Mail, falls die JuKi eure Adresse hat).
         </p>
         {fehler && (
           <p className="fehler" role="alert">
@@ -308,7 +340,7 @@ function SoGehtsKarte({ verstanden }: { verstanden: () => void }) {
     ['Aufgabe übernehmen', <>Veranstaltung antippen, bei einer offenen Aufgabe auf <b>„Übernehmen“</b>. Ist sie erledigt: abhaken.</>],
     ['Termin zusagen', <>Bei Proben und Treffen auf <b>„Wir sind dabei“</b> tippen, dann weiß die JuKi Bescheid.</>],
     ['Fragen stellen', <>Aufgabe antippen und einen <b>Kommentar</b> schreiben. So sehen alle Beteiligten die Antwort.</>],
-    ['Technik anfragen', <>Unten auf <b>„+ Technik anfragen“</b>. Rückfragen der Technik beantwortet ihr direkt bei der Veranstaltung.</>],
+    ['Anfrage stellen', <>Technik oder Helfende gebraucht? Unten auf <b>„+ Anfrage stellen“</b>. Rückfragen beantwortet ihr direkt bei der Veranstaltung.</>],
   ]
   if (!installiert())
     punkte.push([
@@ -463,7 +495,8 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
 
         <GastTermineKarte v={v} d={d} gemeindeId={gast.gemeindeId} ausfuehren={(p, ok) => void ausfuehren(p, ok)} />
 
-        <GastTechnikKarte v={v} d={d} gast={gast} meldung={zeigeMeldung} />
+        <GastAnfrageKarte v={v} d={d} gast={gast} meldung={zeigeMeldung} />
+        <GastTechnikKarte v={v} d={d} />
 
         <h3>Aufgaben</h3>
         <div className="card">
@@ -571,7 +604,39 @@ function GastVeranstaltung({ gast }: { gast: Gast }) {
 }
 
 /** Stand der Technik-Anfrage (die meisten Anfragen von außen kommen von Gemeinden) */
-function GastTechnikKarte({ v, d, gast, meldung }: { v: Veranstaltung; d: Daten; gast: Gast; meldung: (text: string) => void }) {
+/** Eigene Anfrage der Gemeinde: Stand, Wunsch und Rückfragen */
+function GastAnfrageKarte({ v, d, gast, meldung }: { v: Veranstaltung; d: Daten; gast: Gast; meldung: (text: string) => void }) {
+  if (anfrageGemeinde(v, d) !== gast.gemeindeId) return null
+  const stand =
+    v.anfrageStatus === 'offen'
+      ? 'Liegt bei der JuKi-Leitung. Sie gibt die Anfrage an die passenden Leute weiter und meldet sich, falls etwas unklar ist.'
+      : v.anfrageStatus === 'abgelehnt'
+        ? `Leider nicht möglich${v.anfrageAblehnung ? `: ${v.anfrageAblehnung}` : '.'}`
+        : v.anfrageStatus === 'verteilt'
+          ? `Weitergegeben${d.technik.has(v.id) ? ' an die Technik' : ''}${v.helfendeGesucht ? `${d.technik.has(v.id) ? ' und' : ''} an alle als Suche nach ${v.helfendeGesucht} Helfenden` : ''}.`
+          : ''
+  return (
+    <>
+      <h3>Eure Anfrage</h3>
+      <div className="card note">
+        {stand && <b>{v.anfrageStatus === 'abgelehnt' ? 'Abgelehnt' : v.anfrageStatus === 'offen' ? 'Eingegangen' : 'In Arbeit'}</b>}
+        {stand && (
+          <p className="meta" style={{ display: 'block', margin: '6px 0 0' }}>
+            {stand}
+          </p>
+        )}
+        {v.anfrageNotiz && (
+          <p className="meta" style={{ display: 'block', margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>
+            {v.anfrageNotiz}
+          </p>
+        )}
+      </div>
+      <GastRueckfragen v={v} meldung={meldung} />
+    </>
+  )
+}
+
+function GastTechnikKarte({ v, d }: { v: Veranstaltung; d: Daten }) {
   const t = d.technik.get(v.id)
   if (!t) return null
   const vorOrt = d.vorOrt.filter((o) => o.veranstaltungId === v.id).map((o) => personName(d, o.personId))
@@ -590,20 +655,14 @@ function GastTechnikKarte({ v, d, gast, meldung }: { v: Veranstaltung; d: Daten;
         <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
           {text}
         </p>
-        {t.angefragtVonGemeinde === gast.gemeindeId && t.beschreibung && (
-          <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
-            Eure Anfrage: {t.beschreibung}
-          </p>
-        )}
       </div>
-      {t.angefragtVonGemeinde === gast.gemeindeId && <GastRueckfragen v={v} meldung={meldung} />}
     </>
   )
 }
 
 type Rueckfrage = { id: string; art: string; text: string; erstellt_am: string; von: string; von_uns: boolean }
 
-/** Rückfragen der Technik zur eigenen Anfrage – direkt in der App beantworten */
+/** Rückfragen der JuKi zur eigenen Anfrage – direkt in der App beantworten */
 function GastRueckfragen({ v, meldung }: { v: Veranstaltung; meldung: (text: string) => void }) {
   const [liste, setListe] = useState<Rueckfrage[] | null>(null)
   const [text, setText] = useState('')
@@ -633,7 +692,7 @@ function GastRueckfragen({ v, meldung }: { v: Veranstaltung; meldung: (text: str
 
   return (
     <>
-      <h3>Rückfragen der Technik</h3>
+      <h3>Rückfragen der JuKi</h3>
       <div className="card">
         {liste.map((m) => (
           <div className="cm" key={m.id}>
