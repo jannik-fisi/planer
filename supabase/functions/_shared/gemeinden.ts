@@ -158,35 +158,26 @@ export async function einladungSenden(admin: SupabaseClient, gemeindeId: string,
     .eq('veranstaltung_id', v.id)
   if (!count) return 'nicht mehr eingeladen'
 
-  // Technik-Anfrage dieser Gemeinde (selbst in der App gestellt oder von der JuKi für sie eingetragen):
+  // Anfrage dieser Gemeinde (selbst in der App gestellt oder von der JuKi für sie eingetragen):
   // statt „ihr seid dabei“ eine Eingangsbestätigung
-  const { data: eigene } = await admin
-    .from('technik_anfragen')
-    .select('veranstaltung_id, veranstaltungen(erstellt_von)')
-    .eq('veranstaltung_id', v.id)
-    .eq('angefragt_von_gemeinde', g.id)
-    .maybeSingle()
-  if (eigene) {
-    const vonJuki = !!(eigene.veranstaltungen as unknown as { erstellt_von: string | null } | null)?.erstellt_von
+  const [{ data: va }, { data: ta }] = await Promise.all([
+    admin.from('veranstaltungen').select('anfrage_gemeinde, erstellt_von').eq('id', v.id).maybeSingle(),
+    admin.from('technik_anfragen').select('angefragt_von_gemeinde').eq('veranstaltung_id', v.id).maybeSingle(),
+  ])
+  if ((va?.anfrage_gemeinde ?? ta?.angefragt_von_gemeinde) === g.id) {
+    const vonJuki = !!va?.erstellt_von
     if (vonJuki && (await willkommenSenden(admin, g.id, true))) return 'Willkommens-Mail (mit Anfrage)'
     const app = await appAdresse(admin)
     await mailSenden({
       an: g.email,
-      betreff: `Technik-Anfrage eingegangen: ${einzeilig(v.titel)} am ${datumLang(v.datum)}`,
+      betreff: `Anfrage eingegangen: ${einzeilig(v.titel)} am ${datumLang(v.datum)}`,
       text:
-        `Hallo ${g.name},
-
-` +
-        `eure Technik-Anfrage für „${einzeilig(v.titel)}“ am ${datumLang(v.datum)} ist bei der JuKi-Technik eingegangen.
-
-` +
-        `Den Stand und mögliche Rückfragen seht ihr im JuKi Planer – dort könnt ihr auch direkt antworten:
-${app}veranstaltungen/${v.id}
-
-` +
-        `Sobald jemand aus der Technik die Anfrage annimmt, bekommt ihr Bescheid.`,
+        `Hallo ${g.name},\n\n` +
+        `eure Anfrage für „${einzeilig(v.titel)}“ am ${datumLang(v.datum)} ist bei der JuKi eingegangen.\n\n` +
+        `Den Stand und mögliche Rückfragen seht ihr im JuKi Planer – dort könnt ihr auch direkt antworten:\n${app}veranstaltungen/${v.id}\n\n` +
+        `Wir melden uns, sobald sich jemand darum kümmert.`,
     })
-    return 'Eingangsbestätigung Technik-Anfrage'
+    return 'Eingangsbestätigung Anfrage'
   }
 
   if (await willkommenSenden(admin, g.id, true)) return 'Willkommens-Mail (mit Einladung)'

@@ -1319,51 +1319,80 @@ select test.erlaubt($$update public.gemeinde_kontakte set email = 'nord2@test.in
 reset role;
 
 -- ---------------------------------------------------------------------------
--- Gemeinden fragen selbst Technik an, Rückfragen in der App (05.12.2026)
+-- Gemeinden stellen Anfragen, Leitung verteilt, Rückfragen in der App (05.12.2026)
 -- ---------------------------------------------------------------------------
 \echo
 \echo '— Anfragen von Gemeinden'
 select test.als('Nord');
-select test.erlaubt($$select public.gast_anfrage_eintragen('T Krippenspiel Nord', current_date + 9, 'Gemeindehaus', '2 Mikros', 'Frau Test', '0170 0000000')$$,
-  'Gemeinde fragt selbst Technik an');
+select test.erlaubt($$select public.gast_anfrage_eintragen('T Krippenspiel Nord', current_date + 9, 'Gemeindehaus', '2 Mikros, 3 Leute Aufbau', true, 3, 'Frau Test', '0170 0000000')$$,
+  'Gemeinde stellt selbst eine Anfrage');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord' and anfrage_status = 'offen'
+  and anfrage_gemeinde = 'e2000000-0000-4000-8000-000000000001' and wunsch_technik and wunsch_helfende = 3$$) = 1,
+  '… sie ist offen und die Gemeinde sieht sie');
 select test.pruefe(test.anzahl($$select * from public.technik_anfragen t join public.veranstaltungen v on v.id = t.veranstaltung_id
-  where v.titel = 'T Krippenspiel Nord' and t.angefragt_von_gemeinde = 'e2000000-0000-4000-8000-000000000001' and t.status = 'angefragt'$$) = 1,
-  '… die Anfrage steht bei der Technik, angefragt von der Gemeinde');
-select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 1, '… und die Gemeinde sieht sie');
+  where v.titel = 'T Krippenspiel Nord'$$) = 0, '… noch ohne Technik-Anfrage (erst die Leitung verteilt)');
 select test.pruefe(test.anzahl($$select * from public.ansprechpersonen$$) = 0, '… die Ansprechperson sieht die Gemeinde nicht');
-select test.verboten($$select public.gast_anfrage_eintragen('T Zu spät', current_date - 1, '', 'Ton')$$, 'Keine Anfragen für vergangene Tage');
-select test.verboten($$select public.gast_anfrage_eintragen('', current_date + 3, '', 'Ton')$$, 'Ohne Titel keine Anfrage');
+select test.verboten($$select public.gast_anfrage_eintragen('T Zu spät', current_date - 1, '', 'Ton', true, null)$$, 'Keine Anfragen für vergangene Tage');
+select test.verboten($$select public.gast_anfrage_eintragen('', current_date + 3, '', 'Ton', true, null)$$, 'Ohne Titel keine Anfrage');
+select test.verboten($$select public.anfrage_verteilen((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord'), true, null)$$,
+  'Gemeinden verteilen ihre Anfrage nicht selbst');
 select test.verboten($$insert into public.anfrage_mails (veranstaltung_id, art, text)
   select id, 'antwort', 'x' from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$, 'Gemeinden schreiben nicht direkt in den Mailverlauf');
 reset role;
 select test.als('Mia');
-select test.verboten($$select public.gast_anfrage_eintragen('T Mia', current_date + 3, '', 'Ton')$$, 'Mitglieder nutzen dafür „+ Anfrage“, nicht den Gast-Weg');
-select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 0, 'Mitglieder ohne Technik sehen die Gemeinde-Anfrage nicht');
+select test.verboten($$select public.gast_anfrage_eintragen('T Mia', current_date + 3, '', 'Ton', true, null)$$, 'Mitglieder nutzen dafür „+ Anfrage“, nicht den Gast-Weg');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 0, 'Mitglieder sehen die offene Anfrage nicht');
 reset role;
 select test.als('Tim');
-select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 1, 'Technik sieht die Gemeinde-Anfrage');
-select test.pruefe(test.anzahl($$select * from public.ansprechpersonen a join public.veranstaltungen v on v.id = a.veranstaltung_id
-  where v.titel = 'T Krippenspiel Nord' and a.handy = '0170 0000000'$$) = 1, '… samt Ansprechperson vor Ort');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 0, 'Technik sieht sie auch noch nicht (erst nach dem Verteilen)');
+select test.verboten($$select public.anfrage_verteilen((select id from public.veranstaltungen where anfrage_status = 'offen' limit 1), true, null)$$,
+  'Technik verteilt keine Anfragen');
 reset role;
--- Rückfrage wie vom Server (Funktion „mails“) eingetragen
+select test.als('Leitung');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 1, 'Leitung sieht die offene Anfrage');
+select test.verboten($$update public.veranstaltungen set anfrage_status = 'verteilt' where titel = 'T Krippenspiel Nord'$$, 'Den Stand ändert man nur über „Verteilen“');
+reset role;
+-- Rückfrage der Leitung vor dem Verteilen (wie vom Server, Funktion „mails“, eingetragen)
 insert into public.anfrage_mails (veranstaltung_id, art, text, person_id)
-  select id, 'rueckfrage', 'T Braucht ihr auch Licht?', 'e1000000-0000-4000-8000-000000000002' from public.veranstaltungen where titel = 'T Krippenspiel Nord';
+  select id, 'rueckfrage', 'T Ab wann Aufbau?', 'e1000000-0000-4000-8000-000000000001' from public.veranstaltungen where titel = 'T Krippenspiel Nord';
 select test.als('Nord');
 select test.pruefe(test.anzahl($$select * from public.gast_offene_rueckfragen()$$) = 1, 'Gemeinde sieht: eine Rückfrage wartet');
-select test.pruefe((select von from public.gast_rueckfragen((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord')) limit 1) = 'T Tim',
+select test.pruefe((select von from public.gast_rueckfragen((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord')) limit 1) = 'T Leitung',
   'Gemeinde liest die Rückfrage mit Namen');
-select test.erlaubt($$select public.gast_antworten((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord'), 'Ja, zwei Strahler')$$,
+select test.erlaubt($$select public.gast_antworten((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord'), 'Ab 14 Uhr')$$,
   'Gemeinde antwortet in der App');
 select test.pruefe(test.anzahl($$select * from public.gast_offene_rueckfragen()$$) = 0, '… danach wartet keine Rückfrage mehr');
 select test.verboten($$select public.gast_antworten('e3000000-0000-4000-8000-000000000003', 'x')$$, 'Antworten nur zu eigenen Anfragen');
 reset role;
-select test.als('Süd');
-select test.pruefe(test.anzahl($$select * from public.gast_rueckfragen((select veranstaltung_id from public.technik_anfragen
-  where angefragt_von_gemeinde = 'e2000000-0000-4000-8000-000000000001' limit 1))$$) = 0, 'Andere Gemeinden lesen keine fremden Rückfragen');
+select test.als('Leitung');
+select test.pruefe(test.anzahl($$select * from public.anfrage_mails where gemeinde_id = 'e2000000-0000-4000-8000-000000000001' and art = 'antwort'$$) = 1,
+  'Leitung sieht die Antwort der Gemeinde');
+select test.erlaubt($$select public.anfrage_verteilen((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord'), true, 3)$$,
+  'Leitung verteilt an Technik und Helfende');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen v join public.technik_anfragen t on t.veranstaltung_id = v.id
+  where v.titel = 'T Krippenspiel Nord' and v.anfrage_status = 'verteilt' and v.sichtbarkeit = 'alle' and v.helfende_gesucht = 3
+  and t.angefragt_von_gemeinde = 'e2000000-0000-4000-8000-000000000001' and v.leitung_id = 'e1000000-0000-4000-8000-000000000001'$$) = 1,
+  '… Technik-Anfrage für die Gemeinde, Helfenden-Suche für alle, Leitung ist Ansprechperson');
+select test.verboten($$select public.anfrage_verteilen((select id from public.veranstaltungen where titel = 'T Krippenspiel Nord'), true, null)$$,
+  'Zweimal verteilen geht nicht');
+reset role;
+select test.als('Mia');
+select test.pruefe(test.anzahl($$select * from public.veranstaltungen where titel = 'T Krippenspiel Nord'$$) = 1, 'Nach dem Verteilen sehen alle die Helfenden-Suche');
+select test.pruefe(test.anzahl($$select * from public.anfrage_mails$$) = 0, '… aber keine Nachrichten');
 reset role;
 select test.als('Tim');
-select test.pruefe(test.anzahl($$select * from public.anfrage_mails where gemeinde_id = 'e2000000-0000-4000-8000-000000000001' and art = 'antwort'$$) = 1,
-  'Technik sieht die Antwort der Gemeinde im Verlauf');
+select test.pruefe(test.anzahl($$select * from public.anfrage_mails where gemeinde_id is not null$$) = 1, 'Technik sieht die Nachrichten der Gemeinde');
+reset role;
+select test.als('Nord');
+select test.erlaubt($$select public.gast_anfrage_eintragen('T Zweite Anfrage', current_date + 12, '', 'Beamer', true, null)$$, 'Zweite Anfrage');
+reset role;
+select test.als('Leitung');
+select test.verboten($$select public.anfrage_ablehnen((select id from public.veranstaltungen where titel = 'T Zweite Anfrage'), '  ')$$, 'Ablehnen nur mit Begründung');
+select test.erlaubt($$select public.anfrage_ablehnen((select id from public.veranstaltungen where titel = 'T Zweite Anfrage'), 'Technik ist verplant')$$,
+  'Leitung lehnt mit Begründung ab');
+reset role;
+select test.als('Nord');
+select test.pruefe((select anfrage_ablehnung from public.veranstaltungen where titel = 'T Zweite Anfrage') = 'Technik ist verplant', 'Gemeinde sieht die Begründung');
 reset role;
 
 \echo

@@ -23,6 +23,12 @@ export type Veranstaltung = {
   anfrageNotiz: string | null
   helfendeGesucht: number | null
   nachbesprechung: string | null
+  /** Anfragen aus dem Gast-Zugang (05.12.2026): Gemeinde, Stand (offen → verteilt/abgelehnt), Wunsch */
+  anfrageGemeinde: string | null
+  anfrageStatus: 'offen' | 'verteilt' | 'abgelehnt' | null
+  anfrageAblehnung: string | null
+  wunschTechnik: boolean
+  wunschHelfende: number | null
 }
 
 /** Datei als Link, an einer Veranstaltung oder am Konzept (dann in allen Aufführungen sichtbar) */
@@ -102,7 +108,9 @@ async function ladeAlles(): Promise<Daten> {
   const [v, a, p, g, t, o, h, e, z, k, kz, df, ap, vg, tm, tt, ah] = await Promise.all([
     supabase
       .from('veranstaltungen')
-      .select('id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht, nachbesprechung')
+      .select(
+        'id, titel, datum, art, vorlage_id, ort, sichtbarkeit, leitung_id, erstellt_von, konzept_id, anfrage_von, anfrage_notiz, helfende_gesucht, nachbesprechung, anfrage_gemeinde, anfrage_status, anfrage_ablehnung, wunsch_technik, wunsch_helfende',
+      )
       .order('datum'),
     supabase.from('aufgaben').select('id, veranstaltung_id, titel, beschreibung, person_id, gemeinde_id, faellig_am, erledigt_am').order('faellig_am'),
     supabase.from('personen').select('id, name, entfernt_am, ist_technik').order('name'),
@@ -148,6 +156,11 @@ async function ladeAlles(): Promise<Daten> {
       anfrageNotiz: r.anfrage_notiz,
       helfendeGesucht: r.helfende_gesucht,
       nachbesprechung: r.nachbesprechung,
+      anfrageGemeinde: r.anfrage_gemeinde,
+      anfrageStatus: r.anfrage_status,
+      anfrageAblehnung: r.anfrage_ablehnung,
+      wunschTechnik: r.wunsch_technik === true,
+      wunschHelfende: r.wunsch_helfende,
     })),
     aufgaben: (a.data ?? []).map((r) => ({
       id: r.id,
@@ -260,6 +273,9 @@ export async function ladeVorlagen(): Promise<Vorlage[]> {
 // ---------------------------------------------------------------------------
 
 export type IchKurz = { id: string; istLeitung: boolean; istTechnik: boolean }
+
+/** Von welcher Gemeinde kommt die Anfrage? (selbst gestellt oder von der JuKi für sie eingetragen) */
+export const anfrageGemeinde = (v: Veranstaltung, d: Daten) => v.anfrageGemeinde ?? d.technik.get(v.id)?.angefragtVonGemeinde ?? null
 
 /** Leitung oder Veranstaltungsleitung: Aufgaben verteilen, Zeitplan, Datum, Sichtbarkeit … */
 export const darfVerwalten = (v: Veranstaltung, ich: IchKurz) => ich.istLeitung || v.leitungId === ich.id

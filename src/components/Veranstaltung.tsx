@@ -45,6 +45,7 @@ export function VeranstaltungKarte({ v, d, reiter }: { v: Veranstaltung; d: Date
         <span className="t">{v.titel}</span>
         <span className="meta">
           {v.art === 'anfrage' && <span className="chip">Anfrage</span>}
+          {v.anfrageStatus === 'offen' && <span className="chip org">zu verteilen</span>}
           <span>{v.ort}</span>
           {v.leitungId && <span>Leitung: {personName(d, v.leitungId)}</span>}
           {nr > 0 && <span className="chip">{nr}. Aufführung</span>}

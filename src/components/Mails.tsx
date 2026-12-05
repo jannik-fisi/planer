@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { personName } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
-import { datumKurz, fehlerText, type Daten, type IchKurz, type Veranstaltung } from '../lib/daten'
+import { anfrageGemeinde, datumKurz, fehlerText, type Daten, type IchKurz, type Veranstaltung } from '../lib/daten'
 import { MAIL_ART, mailSchicken, type AnfrageMail } from '../lib/mails'
 
 export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten; ich: IchKurz; meldung: (text: string) => Promise<void> }) {
   const kontakt = d.ansprechpersonen.get(v.id)
   // Anfrage einer Gemeinde: Rückfragen gehen in ihre App (+ Mail, falls hinterlegt), Antworten kommen aus der App
-  const gemeindeId = d.technik.get(v.id)?.angefragtVonGemeinde ?? null
+  const gemeindeId = anfrageGemeinde(v, d)
   const gemeindeName = gemeindeId ? (d.gemeinden.get(gemeindeId) ?? 'die Gemeinde') : null
   const [gemeindeMail, setGemeindeMail] = useState<boolean | null>(null)
   useEffect(() => {
@@ -108,7 +108,7 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
             : `Die Anfrage kommt von ${gemeindeName}. Für die Gemeinde ist keine Mail-Adresse hinterlegt – Rückfragen erscheinen nur in ihrer App.`
           : 'Bei Angenommen, Geplant und Abgelehnt geht automatisch eine Mail an die Ansprechperson, ebenso das Leih-Protokoll.'}
       </p>
-      {ich.istTechnik && (
+      {(ich.istTechnik || (ich.istLeitung && !!gemeindeId)) && (
         <form className="card form" style={{ marginTop: 10 }} onSubmit={rueckfrage}>
           <label>
             {gemeindeId && !kontakt?.email ? `Rückfrage an ${gemeindeName}${mitMail ? ' (App + Mail)' : ' (in ihrer App)'}` : 'Rückfrage per Mail'}
@@ -117,15 +117,19 @@ export function MailVerlauf({ v, d, ich, meldung }: { v: Veranstaltung; d: Daten
           <button className="btn" disabled={laeuft}>
             {laeuft ? 'Wird verschickt …' : 'Rückfrage senden'}
           </button>
-          <p className="meta" style={{ display: 'block', margin: '4px 0 0' }}>
-            {gemeindeId && !kontakt?.email
-              ? 'Antworten aus der App erscheinen hier. Kommt eine Antwort per Mail in dein Postfach, kannst du sie hier festhalten:'
-              : 'Antworten kommen in dein eigenes Postfach. Wichtiges kannst du hier festhalten:'}
-          </p>
-          <textarea rows={3} value={antwort} maxLength={5000} onChange={(e) => setAntwort(e.target.value)} placeholder="Antwort hier einfügen" aria-label="Antwort der Ansprechperson" />
-          <button type="button" className="btn ghost" disabled={laeuft} onClick={() => void uebernehmen()}>
-            Antwort übernehmen
-          </button>
+          {ich.istTechnik && (
+            <>
+              <p className="meta" style={{ display: 'block', margin: '4px 0 0' }}>
+                {gemeindeId && !kontakt?.email
+                  ? 'Antworten aus der App erscheinen hier. Kommt eine Antwort per Mail in dein Postfach, kannst du sie hier festhalten:'
+                  : 'Antworten kommen in dein eigenes Postfach. Wichtiges kannst du hier festhalten:'}
+              </p>
+              <textarea rows={3} value={antwort} maxLength={5000} onChange={(e) => setAntwort(e.target.value)} placeholder="Antwort hier einfügen" aria-label="Antwort der Ansprechperson" />
+              <button type="button" className="btn ghost" disabled={laeuft} onClick={() => void uebernehmen()}>
+                Antwort übernehmen
+              </button>
+            </>
+          )}
           {fehler && (
             <p className="fehler" role="alert">
               {fehler}
