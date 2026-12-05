@@ -225,6 +225,24 @@ const lenaWieder = await admin.from('personen').select('entfernt_am, auth_user_i
 pruefe(lenaWieder.data?.entfernt_am === null && !!lenaWieder.data?.auth_user_id, 'Lena ist nicht mehr entfernt und hat ein neues Konto')
 const lenaWiederDa = await anmelden(LENA_NEU)
 pruefe(!!lenaWiederDa.sitzung, 'Lena kann sich wieder anmelden')
+
+// Endgültig löschen (05.12.2026): nur entfernte Personen, nur Leitung
+const ida = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Ida', email: 'ida@e2e.invalid', ist_leitung: false, ist_technik: false })
+const idaKonto = (await admin.from('personen').select('auth_user_id').eq('id', ida.body.person_id).single()).data?.auth_user_id
+const idaZuFrueh = await leute(leitung.sitzung, { aktion: 'endgueltig_loeschen', person_id: ida.body.person_id })
+pruefe(idaZuFrueh.status === 409, 'Aktive Mitglieder lassen sich nicht endgültig löschen', `Status ${idaZuFrueh.status}`)
+await leute(leitung.sitzung, { aktion: 'entfernen', person_id: ida.body.person_id })
+const idaLena = await leute(lenaWiederDa.sitzung, { aktion: 'endgueltig_loeschen', person_id: ida.body.person_id })
+pruefe(idaLena.status === 403, 'Mitglieder löschen niemanden endgültig', `Status ${idaLena.status}`)
+const idaWeg = await leute(leitung.sitzung, { aktion: 'endgueltig_loeschen', person_id: ida.body.person_id })
+pruefe(idaWeg.status === 200, 'Leitung löscht eine entfernte Person endgültig', JSON.stringify(idaWeg.body))
+const idaRest = await admin.from('personen').select('id').eq('id', ida.body.person_id)
+const idaMail = await admin.from('personen_emails').select('person_id').eq('email', 'ida@e2e.invalid')
+const idaAuth = idaKonto ? await admin.auth.admin.getUserById(idaKonto) : null
+pruefe((idaRest.data ?? []).length === 0 && (idaMail.data ?? []).length === 0 && (!!idaAuth?.error || !idaAuth?.data?.user),
+  '… Person, Mail-Adresse und Anmelde-Konto sind weg')
+const idaNeu = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Ida', email: 'ida@e2e.invalid', ist_leitung: false, ist_technik: false })
+pruefe(idaNeu.status === 200, '… und sie kann später ganz neu eingeladen werden', JSON.stringify(idaNeu.body))
 const altSitzung = await lena.c.auth.refreshSession()
 pruefe(!altSitzung.data.session, 'Die alte Anmeldung von vor dem Entfernen bleibt ungültig')
 

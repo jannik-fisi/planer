@@ -255,6 +255,20 @@ async function entfernen({ admin, nutzer }: Kontext, b: Record<string, unknown>)
   return { meldung: `${p.name} wurde entfernt. Offene Aufgaben sind wieder frei.` }
 }
 
+// Endgültig löschen (Owner, 05.12.2026): nur wer schon entfernt ist. Mit weg: Name, Mail-Adresse, Anmelde-Konto,
+// eigene Kommentare, Zusagen und Geräte. Aufgaben, Veranstaltungen und Bestand bleiben (ohne Namen).
+async function endgueltigLoeschen({ admin }: Kontext, b: Record<string, unknown>) {
+  const p = await ladePerson(admin, b.person_id)
+  if (!p.entfernt_am) throw new Hinweis(409, `${p.name} ist noch Mitglied. Bitte zuerst entfernen.`)
+  const { error } = await admin.from('personen').delete().eq('id', p.id)
+  if (error) dbFehler(error, 'Die Person konnte nicht gelöscht werden.')
+  if (p.auth_user_id) {
+    const { error: e } = await admin.auth.admin.deleteUser(p.auth_user_id)
+    if (e) console.error('leute: Konto nicht gelöscht', e)
+  }
+  return { meldung: `${p.name} ist endgültig gelöscht.` }
+}
+
 async function aendern({ admin, nutzer }: Kontext, b: Record<string, unknown>) {
   const p = await ladePerson(admin, b.person_id)
   if (p.entfernt_am) throw new Hinweis(409, `${p.name} wurde entfernt.`)
@@ -297,6 +311,7 @@ const aktionen: Record<string, (k: Kontext, b: Record<string, unknown>) => Promi
   erneut_senden: erneutSenden,
   zurueckziehen,
   entfernen,
+  endgueltig_loeschen: endgueltigLoeschen,
 }
 
 // ---------------------------------------------------------------------------
