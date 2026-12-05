@@ -1300,6 +1300,24 @@ select test.pruefe((select count(*) from auth.sessions where id = 'e8000000-0000
 select test.pruefe((select count(*) from public.push_abos where endpoint = 'https://push.example.invalid/noah') = 0,
   'Beim Entfernen sind alle Push-Geräte abgemeldet');
 
+-- ---------------------------------------------------------------------------
+-- Einladungs-Mail an Gemeinden (05.12.2026)
+-- ---------------------------------------------------------------------------
+\echo
+\echo '— Gemeinde-Einladung'
+select test.als('Mia');
+select test.pruefe(public.gemeinde_hat_mail('e2000000-0000-4000-8000-000000000001') = true, 'Mitglieder erfahren, ob eine Gemeinde eine Mail-Adresse hat');
+select test.pruefe(public.gemeinde_hat_mail('e2000000-0000-4000-8000-000000000002') = false, '… und ob nicht');
+reset role;
+select test.als('Nord');
+select test.pruefe(public.gemeinde_hat_mail('e2000000-0000-4000-8000-000000000001') = false, 'Gäste erfahren darüber nichts');
+reset role;
+select test.als('Leitung');
+select test.verboten($$update public.gemeinde_kontakte set willkommen_am = now()$$, 'Den Vermerk „Willkommens-Mail verschickt“ setzt nur der Server');
+select test.erlaubt($$update public.gemeinde_kontakte set email = 'nord2@test.invalid' where gemeinde_id = 'e2000000-0000-4000-8000-000000000001'$$,
+  'Leitung ändert die Mail-Adresse weiterhin');
+reset role;
+
 \echo
 do $$
 declare n int; f text;
