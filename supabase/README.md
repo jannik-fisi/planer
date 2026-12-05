@@ -91,17 +91,7 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
 ### Die allererste Leitung (einmalig pro Projekt, im Supabase-Dashboard)
 1. **Authentication → Users → Add user → Create new user**: eigene E-Mail-Adresse, ein beliebiges langes Passwort
    (wird nie gebraucht), Haken bei **Auto Confirm User**.
-2. **SQL Editor** → folgendes einfügen, die eigene Adresse eintragen und „Run“:
-   ```sql
-   -- im Test-Projekt: die Testperson „Alex“ (Leitung & Technik) übernehmen
-   update public.personen_emails set email = 'DEINE@ADRESSE.DE'
-    where person_id = (select id from public.personen where name = 'Alex');
-   update public.personen
-      set auth_user_id = (select id from auth.users where email = 'DEINE@ADRESSE.DE'),
-          name = 'DEIN NAME'
-    where name = 'Alex';
-   ```
-   Im Live-Projekt (ohne Testdaten) stattdessen eine neue Person anlegen:
+2. **SQL Editor** → folgendes einfügen, die eigene Adresse (zweimal) und den eigenen Namen eintragen und „Run“:
    ```sql
    with p as (
      insert into public.personen (name, ist_leitung, ist_technik, auth_user_id)
@@ -109,6 +99,8 @@ Zusätzlich prüft die Datenbank selbst (egal, was die App schickt):
      returning id)
    insert into public.personen_emails (person_id, email) select id, 'DEINE@ADRESSE.DE' from p;
    ```
+   (Früher stand hier „Testperson Alex übernehmen“. Seit „Startklar machen“ am 05.12.2026 gibt es keine Testpersonen mehr –
+   wer Alex übernommen hatte, wurde dabei mit gelöscht und legt sich mit diesem Befehl neu an.)
 3. In der App mit dieser Adresse anmelden. Alle weiteren Leute lädt die Leitung danach in der App ein.
 
 Die eigene Adresse steht dabei nur in der Datenbank, nie im Repository.
