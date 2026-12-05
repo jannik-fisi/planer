@@ -396,6 +396,22 @@ const gDoppelt = await gaeste(leitung.sitzung, { aktion: 'anlegen', name: 'e2e s
 pruefe(gDoppelt.status === 409, 'Dieselbe Gemeinde lässt sich nicht doppelt anlegen', JSON.stringify(gDoppelt.body))
 const ohneLogin = await gaeste(null, { aktion: 'anlegen', name: 'Hack' })
 pruefe(ohneLogin.status === 401, 'Ohne Anmeldung legt niemand Gemeinden an', `Status ${ohneLogin.status}`)
+
+// Willkommens-Mail (05.12.2026): mit Mail-Adresse angelegt → Code, Link und Anleitung per Mail
+const WILLKOMMEN = 'gemeinde-paul@e2e.invalid'
+const gMail = await gaeste(leitung.sitzung, { aktion: 'anlegen', name: 'E2E St. Paul', email: WILLKOMMEN })
+pruefe(gMail.status === 200 && gMail.body.mail_an === WILLKOMMEN, 'Gemeinde mit Mail-Adresse anlegen schickt die Willkommens-Mail', JSON.stringify(gMail.body))
+const wMail = await warteAufMail(WILLKOMMEN, 'Willkommen im JuKi Planer', 0, 30)
+pruefe(!!wMail, 'Die Willkommens-Mail kommt an')
+if (wMail) {
+  const wText = await mailText(wMail.ID)
+  pruefe(wText.includes(gMail.body.code) && wText.includes('Gast einer Gemeinde? Mit Zugangscode anmelden') && /anleitung-gemeinden\.pdf|als PDF an/.test(wText),
+    'Die Mail enthält Zugangscode, Anleitung und die PDF (oder ihren Link)', wText.slice(0, 400))
+}
+const wNochmal = await gaeste(leitung.sitzung, { aktion: 'willkommen', gemeinde_id: gMail.body.gemeinde_id })
+pruefe(wNochmal.status === 200 && (await warteAufMail(WILLKOMMEN, 'Willkommen im JuKi Planer', 1, 30)), 'Leitung kann die Willkommens-Mail nochmal senden', JSON.stringify(wNochmal.body))
+const wLena = await gaeste(lenaWiederDa.sitzung, { aktion: 'willkommen', gemeinde_id: gMail.body.gemeinde_id })
+pruefe(wLena.status === 403, 'Mitglieder schicken keine Willkommens-Mails', `Status ${wLena.status}`)
 const gFalsch = await gaeste(null, { aktion: 'anmelden', code: 'JUKI-AAAA-BBBB-CCCC' })
 pruefe(gFalsch.status === 401, 'Ein falscher Code wird abgelehnt', JSON.stringify(gFalsch.body))
 
