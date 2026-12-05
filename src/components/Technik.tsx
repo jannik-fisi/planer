@@ -11,6 +11,7 @@ import { personName } from './Veranstaltung'
 import { supabase } from '../lib/supabase'
 import {
   TECHNIK_STATUS,
+  anfrageGemeinde,
   darfVerwalten,
   datumKurz,
   fehlerText,
@@ -50,38 +51,172 @@ export function Stufen({ status }: { status: TechnikAnfrage['status'] }) {
 }
 
 /** Karte „Anfrage“ oben in der Veranstaltung: von wem, was, Ansprechperson */
-export function AnfrageKarte({ v, d, ich, bearbeiten }: { v: Veranstaltung; d: Daten; ich: IchKurz; bearbeiten: () => void }) {
+export function AnfrageKarte({
+  v,
+  d,
+  ich,
+  bearbeiten,
+  geaendert,
+}: {
+  v: Veranstaltung
+  d: Daten
+  ich: IchKurz
+  bearbeiten: () => void
+  geaendert: (text: string) => Promise<void>
+}) {
   const kontakt = d.ansprechpersonen.get(v.id)
   const darf = darfKontakt(v, ich)
+  const gemeinde = anfrageGemeinde(v, d)
   if (v.art !== 'anfrage' && !kontakt) return null
   return (
-    <div className="card note">
-      <div className="tbar">
-        <b>Anfrage</b>
-        {darf && (
-          <button className="btn sm ghost" onClick={bearbeiten}>
-            {kontakt ? 'Kontakt ändern' : '+ Ansprechperson'}
-          </button>
-        )}
-      </div>
-      {v.anfrageVon && <div className="meta">{v.anfrageVon}</div>}
-      {v.anfrageNotiz && <p style={{ whiteSpace: 'pre-wrap' }}>{v.anfrageNotiz}</p>}
-      {kontakt && (
-        <div className="meta">
-          <span>
-            <b>Ansprechperson:</b> {kontakt.name ?? ''}
-          </span>
-          {kontakt.handy && <a href={`tel:${kontakt.handy.replace(/[^\d+]/g, '')}`}>{kontakt.handy}</a>}
-          {kontakt.email && (
-            <a href={`mailto:${kontakt.email}`} style={{ overflowWrap: 'anywhere' }}>
-              {kontakt.email}
-            </a>
+    <>
+      <div className="card note">
+        <div className="tbar">
+          <b>Anfrage</b>
+          {darf && (
+            <button className="btn sm ghost" onClick={bearbeiten}>
+              {kontakt ? 'Kontakt ändern' : '+ Ansprechperson'}
+            </button>
           )}
         </div>
+        {v.anfrageVon && <div className="meta">{v.anfrageVon}</div>}
+        {v.anfrageNotiz && <p style={{ whiteSpace: 'pre-wrap' }}>{v.anfrageNotiz}</p>}
+        {kontakt && (
+          <div className="meta">
+            <span>
+              <b>Ansprechperson:</b> {kontakt.name ?? ''}
+            </span>
+            {kontakt.handy && <a href={`tel:${kontakt.handy.replace(/[^\d+]/g, '')}`}>{kontakt.handy}</a>}
+            {kontakt.email && (
+              <a href={`mailto:${kontakt.email}`} style={{ overflowWrap: 'anywhere' }}>
+                {kontakt.email}
+              </a>
+            )}
+          </div>
+        )}
+        {v.anfrageStatus && <AnfrageVerteilen v={v} d={d} ich={ich} geaendert={geaendert} />}
+      </div>
+      {gemeinde && (ich.istTechnik || ich.istLeitung) && <MailVerlauf v={v} d={d} ich={ich} meldung={geaendert} />}
+    </>
+  )
+}
+
+/** Anfrage aus dem Gast-Zugang: Die Leitung verteilt sie an Technik, Helfende oder beides – oder lehnt ab (05.12.2026) */
+function AnfrageVerteilen({ v, d, ich, geaendert }: { v: Veranstaltung; d: Daten; ich: IchKurz; geaendert: (text: string) => Promise<void> }) {
+  const [technik, setTechnik] = useState(v.wunschTechnik)
+  const [helfen, setHelfen] = useState(!!v.wunschHelfende)
+  const [anzahl, setAnzahl] = useState(String(v.wunschHelfende ?? 2))
+  const [ablehnen, setAblehnen] = useState(false)
+  const [grund, setGrund] = useState('')
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const wunsch = [v.wunschTechnik ? 'Technik' : '', v.wunschHelfende ? `${v.wunschHelfende} Helfende` : ''].filter(Boolean).join(' + ') || 'nichts angekreuzt'
+
+  if (v.anfrageStatus === 'verteilt')
+    return (
+      <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+        Verteilt an {[d.technik.has(v.id) ? 'die Technik' : '', v.helfendeGesucht ? `alle (${v.helfendeGesucht} Helfende gesucht)` : ''].filter(Boolean).join(' und ') || '–'}.
+      </p>
+    )
+  if (v.anfrageStatus === 'abgelehnt')
+    return (
+      <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+        <b>Abgelehnt</b>
+        {v.anfrageAblehnung ? `: ${v.anfrageAblehnung}` : ''}
+      </p>
+    )
+  if (!ich.istLeitung)
+    return (
+      <p className="meta" style={{ display: 'block', margin: '8px 0 0' }}>
+        Noch nicht verteilt – die Leitung entscheidet, wer sich kümmert.
+      </p>
+    )
+
+  const verteilen = async () => {
+    const n = helfen ? Number(anzahl) : null
+    if (!technik && !helfen) return setFehler('Wähle Technik, Helfende oder beides.')
+    if (helfen && (!Number.isInteger(n) || n! < 1 || n! > 100)) return setFehler('Bitte zwischen 1 und 100 Helfende angeben.')
+    setLaeuft(true)
+    setFehler('')
+    const { error } = await supabase.rpc('anfrage_verteilen', { p_veranstaltung: v.id, p_technik: technik, p_helfende: n })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await geaendert(
+      `Verteilt. ${technik ? 'Alle aus der Technik bekommen eine Nachricht. ' : ''}${helfen ? 'Die Helfenden-Suche sehen jetzt alle. ' : ''}Du bist bei der JuKi Ansprechperson der Anfrage.`,
+    )
+  }
+  const absagen = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!grund.trim()) return setFehler('Bitte kurz begründen. Die Gemeinde bekommt die Begründung.')
+    setLaeuft(true)
+    setFehler('')
+    const { error } = await supabase.rpc('anfrage_ablehnen', { p_veranstaltung: v.id, p_grund: grund.trim() })
+    setLaeuft(false)
+    if (error) return setFehler(fehlerText(error))
+    await geaendert('Abgelehnt. Die Gemeinde bekommt Bescheid (App und Mail, falls hinterlegt).')
+  }
+
+  if (ablehnen)
+    return (
+      <form className="form" style={{ padding: '10px 0 0' }} onSubmit={absagen}>
+        <label>
+          Warum geht es nicht?
+          <textarea rows={3} value={grund} maxLength={1000} onChange={(e) => setGrund(e.target.value)} placeholder="z. B. An dem Tag ist die Technik schon verplant." />
+        </label>
+        {fehler && (
+          <p className="fehler" role="alert">
+            {fehler}
+          </p>
+        )}
+        <button className="btn no" disabled={laeuft}>
+          Ablehnen und Gemeinde informieren
+        </button>
+        <button type="button" className="btn ghost" onClick={() => setAblehnen(false)}>
+          Zurück
+        </button>
+      </form>
+    )
+
+  return (
+    <div className="form" style={{ padding: '10px 0 0' }}>
+      <p className="meta" style={{ display: 'block', margin: 0 }}>
+        <b>Noch nicht verteilt.</b> Wunsch der Gemeinde: {wunsch}. Wer soll sich kümmern?
+      </p>
+      <label className="cb">
+        <input type="checkbox" checked={technik} onChange={(e) => setTechnik(e.target.checked)} /> An die Technik
+      </label>
+      <label className="cb">
+        <input type="checkbox" checked={helfen} onChange={(e) => setHelfen(e.target.checked)} /> Helfende suchen (alle sehen die Anfrage)
+        {helfen && (
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={100}
+            value={anzahl}
+            onChange={(e) => setAnzahl(e.target.value)}
+            aria-label="Wie viele Helfende?"
+            style={{ width: 80, height: 40 }}
+          />
+        )}
+      </label>
+      {fehler && (
+        <p className="fehler" role="alert">
+          {fehler}
+        </p>
       )}
+      <div className="act2" style={{ margin: 0 }}>
+        <button className="btn" disabled={laeuft} onClick={() => void verteilen()}>
+          Verteilen
+        </button>
+        <button className="btn no" disabled={laeuft} onClick={() => setAblehnen(true)}>
+          Ablehnen
+        </button>
+      </div>
     </div>
   )
 }
+
 
 export function TechnikReiter({
   v,
@@ -330,7 +465,8 @@ export function TechnikReiter({
         </button>
       )}
       {fehler && grund === null && <p className="fehler" role="alert">{fehler}</p>}
-      <MailVerlauf v={v} d={d} ich={ich} meldung={geaendert} />
+      {/* Bei Anfragen von Gemeinden stehen die Nachrichten direkt unter der Anfrage (auch für die Leitung) */}
+      {!anfrageGemeinde(v, d) && <MailVerlauf v={v} d={d} ich={ich} meldung={geaendert} />}
     </>
   )
 }

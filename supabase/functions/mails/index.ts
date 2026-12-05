@@ -93,7 +93,7 @@ type Kontext = {
 async function ladeAnfrage(admin: SupabaseClient, id: unknown) {
   if (typeof id !== 'string') throw new Hinweis(400, 'Veranstaltung fehlt.')
   const [v, k, t] = await Promise.all([
-    admin.from('veranstaltungen').select('id, titel, datum').eq('id', id).maybeSingle(),
+    admin.from('veranstaltungen').select('id, titel, datum, anfrage_gemeinde').eq('id', id).maybeSingle(),
     admin.from('ansprechpersonen').select('name, email').eq('veranstaltung_id', id).maybeSingle(),
     admin.from('technik_anfragen').select('status, zustaendig_id, ablehnungsgrund, angefragt_von_gemeinde').eq('veranstaltung_id', id).maybeSingle(),
   ])
@@ -104,7 +104,7 @@ async function ladeAnfrage(admin: SupabaseClient, id: unknown) {
   if (!v.data) throw new Hinweis(404, 'Diese Veranstaltung gibt es nicht (mehr).')
   let kontakt = k.data as { name: string | null; email: string | null } | null
   let gemeinde: { id: string; name: string; email: string | null } | null = null
-  const gid = t.data?.angefragt_von_gemeinde as string | null | undefined
+  const gid = (v.data.anfrage_gemeinde ?? t.data?.angefragt_von_gemeinde) as string | null | undefined
   if (gid) {
     const [g, gk] = await Promise.all([
       admin.from('gemeinden').select('id, name, gesperrt').eq('id', gid).maybeSingle(),
@@ -184,6 +184,8 @@ async function rueckfrage({ admin, ich }: Kontext, b: Record<string, unknown>) {
   if (!frage) throw new Hinweis(400, 'Schreib zuerst deine Frage.')
   if (frage.length > 3000) throw new Hinweis(400, 'Die Frage ist zu lang (höchstens 3000 Zeichen).')
   const { v, kontakt, gemeinde } = await ladeAnfrage(admin, b.veranstaltung_id)
+  // Die Leitung (ohne Technik-Rolle) fragt nur bei Anfragen von Gemeinden nach (z. B. bevor sie verteilt)
+  if (!ich.ist_technik && !gemeinde) throw new Hinweis(403, 'Das darf nur die Technik.')
   // Anfrage einer Gemeinde ohne Mail-Adresse: Rückfrage nur in ihrer App (mit Handy-Nachricht)
   if (!kontakt?.email && gemeinde) {
     await vermerken(admin, v.id, 'rueckfrage', frage, ich.id)
@@ -199,8 +201,8 @@ async function rueckfrage({ admin, ich }: Kontext, b: Record<string, unknown>) {
     : 'Antwortet einfach auf diese Mail, die Antwort geht direkt an mich.'
   await senden({
     an: kontakt.email,
-    betreff: `Rückfrage zu eurer Technik-Anfrage: ${v.titel} (${datumLang(v.datum)})`,
-    text: `${anrede(kontakt.name)}${frage}\n\n${wieAntworten}\n\nViele Grüße\n${ichMail.name}, JuKi-Technik`,
+    betreff: `Rückfrage zu eurer Anfrage: ${v.titel} (${datumLang(v.datum)})`,
+    text: `${anrede(kontakt.name)}${frage}\n\n${wieAntworten}\n\nViele Grüße\n${ichMail.name}, ${ich.ist_technik ? 'JuKi-Technik' : 'JuKi Paulus'}`,
     antwortAn: { name: ichMail.name, email: ichMail.email },
   })
   await vermerken(admin, v.id, 'rueckfrage', frage, ich.id)
@@ -346,7 +348,8 @@ Deno.serve(async (req) => {
     const aktion = aktionen[String(body.aktion)]
     if (!aktion) throw new Hinweis(400, 'Unbekannte Aktion.')
     // Mails an Ansprechpersonen: nur Technik (seit 04.12.2026). Probe-Mail: Leitung (prüft „test“ selbst).
-    const darf = body.aktion === 'test' ? ich?.ist_leitung : ich?.ist_technik
+    // Rückfragen an Gemeinden: auch die Leitung (prüft „rueckfrage“ selbst)
+    const darf = body.aktion === 'test' ? ich?.ist_leitung : body.aktion === 'rueckfrage' ? ich?.ist_technik || ich?.ist_leitung : ich?.ist_technik
     if (!ich || ich.entfernt_am || !darf) throw new Hinweis(403, body.aktion === 'test' ? 'Das darf nur die Leitung.' : 'Das darf nur die Technik.')
 
     return antwort(200, { ok: true, ...(await aktion({ admin, ich }, body)) })

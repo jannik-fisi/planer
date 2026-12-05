@@ -253,52 +253,106 @@ async function kommentarMelden(admin: SupabaseClient, kommentarId: string) {
  * Nie die Person, die die Inventur abgeschlossen hat. Bestehende Planungen bleiben unverändert.
  */
 // ---------------------------------------------------------------------------
-// Technik-Anfragen von Gemeinden (Owner, 05.12.2026)
+// Anfragen von Gemeinden (Owner, 05.12.2026)
 // ---------------------------------------------------------------------------
 
-/** Alle aktiven Personen mit Technik-Rolle */
-async function technikLeute(admin: SupabaseClient): Promise<string[]> {
-  const { data } = await admin.from('personen').select('id').eq('ist_technik', true).is('entfernt_am', null)
+/** Alle aktiven Personen mit der Rolle (Technik oder Leitung) */
+async function rolle(admin: SupabaseClient, spalte: 'ist_technik' | 'ist_leitung'): Promise<string[]> {
+  const { data } = await admin.from('personen').select('id').eq(spalte, true).is('entfernt_am', null)
   return (data ?? []).map((p) => p.id as string)
 }
 
-/** Neue Anfrage aus dem Gast-Zugang → alle aus der Technik */
-async function anfrageNeuMelden(admin: SupabaseClient, veranstaltungId: string) {
-  const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
-  const { data: v } = await admin.from('veranstaltungen').select('id, titel, datum, anfrage_von').eq('id', veranstaltungId).maybeSingle()
-  if (!v) return { ...erg, grund: 'Veranstaltung nicht gefunden' }
-  const leute = await technikLeute(admin)
-  await anPersonen(
-    admin,
-    leute,
-    { titel: `Neue Technik-Anfrage${v.anfrage_von ? ` von ${einzeilig(v.anfrage_von)}` : ''}`, text: `${einzeilig(v.titel)} am ${datumKurz(v.datum)}`, url: `veranstaltungen/${v.id}`, tag: `anfrage-${v.id}` },
-    erg,
-  )
-  return erg
+/** Von welcher Gemeinde kommt die Anfrage? (selbst gestellt oder von der JuKi für sie eingetragen) */
+async function anfrageGemeinde(admin: SupabaseClient, veranstaltungId: string): Promise<string | null> {
+  const [{ data: v }, { data: t }] = await Promise.all([
+    admin.from('veranstaltungen').select('anfrage_gemeinde').eq('id', veranstaltungId).maybeSingle(),
+    admin.from('technik_anfragen').select('angefragt_von_gemeinde').eq('veranstaltung_id', veranstaltungId).maybeSingle(),
+  ])
+  return (v?.anfrage_gemeinde as string | null) ?? (t?.angefragt_von_gemeinde as string | null) ?? null
 }
 
-/** Rückfrage an eine Gemeinde → Gemeinde; Antwort einer Gemeinde → zuständige/vor Ort eingetragene Technik (sonst alle aus der Technik) */
+/** Neue Anfrage aus dem Gast-Zugang → Leitung; an die Technik verteilt → alle aus der Technik; abgelehnt → Gemeinde */
+async function anfrageMelden(admin: SupabaseClient, art: 'anfrage_neu' | 'anfrage_technik' | 'anfrage_abgelehnt', veranstaltungId: string) {
+  const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
+  const { data: v } = await admin
+    .from('veranstaltungen')
+    .select('id, titel, datum, anfrage_von, anfrage_ablehnung, wunsch_technik, wunsch_helfende')
+    .eq('id', veranstaltungId)
+    .maybeSingle()
+  if (!v) return { ...erg, grund: 'Veranstaltung nicht gefunden' }
+  const von = v.anfrage_von ? ` von ${einzeilig(v.anfrage_von)}` : ''
+  if (art === 'anfrage_neu') {
+    const wunsch = [v.wunsch_technik ? 'Technik' : '', v.wunsch_helfende ? `${v.wunsch_helfende} Helfende` : ''].filter(Boolean).join(' + ')
+    await anPersonen(
+      admin,
+      await rolle(admin, 'ist_leitung'),
+      { titel: `Neue Anfrage${von}`, text: `${einzeilig(v.titel)} am ${datumKurz(v.datum)}${wunsch ? ` · ${wunsch}` : ''} – bitte verteilen`, url: `veranstaltungen/${v.id}`, tag: `anfrage-${v.id}` },
+      erg,
+    )
+    return erg
+  }
+  if (art === 'anfrage_technik') {
+    await anPersonen(
+      admin,
+      await rolle(admin, 'ist_technik'),
+      { titel: `Neue Technik-Anfrage${von}`, text: `${einzeilig(v.titel)} am ${datumKurz(v.datum)}`, url: `veranstaltungen/${v.id}`, tag: `anfrage-${v.id}` },
+      erg,
+    )
+    return erg
+  }
+  // abgelehnt: Gemeinde per Handy-Nachricht und Mail
+  const gid = await anfrageGemeinde(admin, v.id)
+  if (!gid) return { ...erg, grund: 'keine Gemeinde' }
+  const { data: g } = await admin.from('gemeinden').select('name, gesperrt').eq('id', gid).maybeSingle()
+  if (!g || g.gesperrt) return { ...erg, grund: 'Gemeinde gesperrt' }
+  await anGemeinden(admin, [gid], { titel: `Anfrage: leider nicht möglich`, text: `${einzeilig(v.titel)} am ${datumKurz(v.datum)}`, url: `veranstaltungen/${v.id}`, tag: `anfrage-${v.id}` }, erg)
+  let mail = 'keine Mail-Adresse'
+  const { data: k } = await admin.from('gemeinde_kontakte').select('email').eq('gemeinde_id', gid).maybeSingle()
+  if (k?.email && mailEingerichtet()) {
+    try {
+      await mailSenden({
+        an: k.email,
+        betreff: `Eure Anfrage: leider nicht möglich – ${einzeilig(v.titel)}`,
+        text:
+          `Hallo ${einzeilig(g.name)},\n\nleider können wir eure Anfrage „${einzeilig(v.titel)}“ am ${datumKurz(v.datum)} nicht übernehmen.` +
+          (v.anfrage_ablehnung ? `\n\nBegründung: ${v.anfrage_ablehnung}` : '') +
+          `\n\nBei Fragen antwortet einfach auf diese Mail.\n\nViele Grüße\nJuKi Paulus`,
+      })
+      mail = 'Mail verschickt'
+    } catch (e) {
+      mail = `Mail fehlgeschlagen: ${(e as Error).message}`
+    }
+  }
+  return { ...erg, mail }
+}
+
+/** Rückfrage an eine Gemeinde → Gemeinde; Antwort einer Gemeinde → wer gefragt hat + zuständige/vor Ort eingetragene Technik
+ *  (ist das niemand: die Leitung) */
 async function anfrageNachrichtMelden(admin: SupabaseClient, mailId: string) {
   const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
   const { data: m } = await admin.from('anfrage_mails').select('id, veranstaltung_id, art, text, person_id, gemeinde_id, erstellt_am').eq('id', mailId).maybeSingle()
   if (!m) return { ...erg, grund: 'Nachricht nicht gefunden' }
   if (Date.now() - new Date(m.erstellt_am).getTime() > 24 * 3600_000) return { ...erg, grund: 'zu alt' }
-  const [{ data: v }, { data: t }] = await Promise.all([
+  const [{ data: v }, { data: t }, gid] = await Promise.all([
     admin.from('veranstaltungen').select('id, titel, datum').eq('id', m.veranstaltung_id).maybeSingle(),
-    admin.from('technik_anfragen').select('zustaendig_id, angefragt_von_gemeinde').eq('veranstaltung_id', m.veranstaltung_id).maybeSingle(),
+    admin.from('technik_anfragen').select('zustaendig_id').eq('veranstaltung_id', m.veranstaltung_id).maybeSingle(),
+    anfrageGemeinde(admin, m.veranstaltung_id),
   ])
-  if (!v || !t?.angefragt_von_gemeinde) return { ...erg, grund: 'keine Anfrage einer Gemeinde' }
+  if (!v || !gid) return { ...erg, grund: 'keine Anfrage einer Gemeinde' }
   const auszug = einzeilig(m.text).slice(0, 140)
   if (m.art === 'rueckfrage') {
-    const { data: g } = await admin.from('gemeinden').select('gesperrt').eq('id', t.angefragt_von_gemeinde).maybeSingle()
+    const { data: g } = await admin.from('gemeinden').select('gesperrt').eq('id', gid).maybeSingle()
     if (!g || g.gesperrt) return { ...erg, grund: 'Gemeinde gesperrt' }
-    await anGemeinden(admin, [t.angefragt_von_gemeinde], { titel: `Rückfrage der Technik: ${einzeilig(v.titel)}`, text: auszug, url: `veranstaltungen/${v.id}`, tag: `rueckfrage-${v.id}` }, erg)
+    await anGemeinden(admin, [gid], { titel: `Rückfrage der JuKi: ${einzeilig(v.titel)}`, text: auszug, url: `veranstaltungen/${v.id}`, tag: `rueckfrage-${v.id}` }, erg)
     return erg
   }
   if (m.art === 'antwort' && m.gemeinde_id) {
-    const { data: vorOrt } = await admin.from('technik_vor_ort').select('person_id').eq('veranstaltung_id', v.id)
-    let an = [...new Set([t.zustaendig_id, ...(vorOrt ?? []).map((o) => o.person_id)].filter((x): x is string => !!x))]
-    if (!an.length) an = await technikLeute(admin)
+    const [{ data: vorOrt }, { data: frager }] = await Promise.all([
+      admin.from('technik_vor_ort').select('person_id').eq('veranstaltung_id', v.id),
+      admin.from('anfrage_mails').select('person_id').eq('veranstaltung_id', v.id).eq('art', 'rueckfrage'),
+    ])
+    let an = [...new Set([t?.zustaendig_id, ...(vorOrt ?? []).map((o) => o.person_id), ...(frager ?? []).map((f) => f.person_id)].filter((x): x is string => !!x))]
+    if (!an.length) an = await rolle(admin, 'ist_leitung')
     const { data: g } = await admin.from('gemeinden').select('name').eq('id', m.gemeinde_id).maybeSingle()
     await anPersonen(admin, an, { titel: `Antwort von ${einzeilig(g?.name ?? 'der Gemeinde')}: ${einzeilig(v.titel)}`, text: auszug, url: `veranstaltungen/${v.id}`, tag: `antwort-${v.id}` }, erg)
     return erg
@@ -612,12 +666,15 @@ Deno.serve(async (req) => {
       return antwort(200, { ok: true, ...r })
     }
 
-    // Technik-Anfragen von Gemeinden: stößt die Datenbank an (gast_anfrage_eintragen, Auslöser „anfrage_nachricht_melden“)
-    if (body.aktion === 'anfrage_neu' || body.aktion === 'anfrage_nachricht') {
+    // Anfragen von Gemeinden: stößt die Datenbank an (gast_anfrage_eintragen, anfrage_verteilen/-ablehnen, Auslöser „anfrage_nachricht_melden“)
+    if (['anfrage_neu', 'anfrage_technik', 'anfrage_abgelehnt', 'anfrage_nachricht'].includes(String(body.aktion))) {
       if (!(await jobTokenPasst(admin, req.headers.get('x-juki-job') ?? ''))) throw new Hinweis(401, 'Nicht erlaubt.')
-      const id = String(body.aktion === 'anfrage_neu' ? body.veranstaltung ?? '' : body.mail ?? '')
+      const id = String(body.aktion === 'anfrage_nachricht' ? body.mail ?? '' : body.veranstaltung ?? '')
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Hinweis(400, 'Welche Anfrage?')
-      const r = body.aktion === 'anfrage_neu' ? await anfrageNeuMelden(admin, id) : await anfrageNachrichtMelden(admin, id)
+      const r =
+        body.aktion === 'anfrage_nachricht'
+          ? await anfrageNachrichtMelden(admin, id)
+          : await anfrageMelden(admin, body.aktion as 'anfrage_neu' | 'anfrage_technik' | 'anfrage_abgelehnt', id)
       console.log(`erinnerungen: ${body.aktion}`, JSON.stringify(r))
       return antwort(200, { ok: true, ...r })
     }

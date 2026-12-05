@@ -136,7 +136,7 @@ export function VeranstaltungDetail() {
           </>
         )}
 
-        <AnfrageKarte v={v} d={daten} ich={ich} bearbeiten={() => setSheet('kontakt')} />
+        <AnfrageKarte v={v} d={daten} ich={ich} bearbeiten={() => setSheet('kontakt')} geaendert={nachAenderung} />
 
         <div className="seg" role="tablist">
           {(
