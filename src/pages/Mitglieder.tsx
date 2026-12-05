@@ -276,11 +276,32 @@ export function Mitglieder() {
                 >
                   Wieder aufnehmen
                 </button>
+                <button
+                  className="btn sm no"
+                  disabled={beschaeftigt === p.id}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        `${p.name} endgültig löschen?\n\nName, Mail-Adresse, Anmelde-Konto und eigene Kommentare sind dann weg. ` +
+                          'Das lässt sich nicht rückgängig machen. Später einladen geht trotzdem wieder.',
+                      )
+                    )
+                      return
+                    setBeschaeftigt(p.id)
+                    const r = await aufruf('endgueltig_loeschen', { person_id: p.id })
+                    setBeschaeftigt(null)
+                    zeigeMeldung(r.ok ? r.meldung : r.fehler)
+                    await laden()
+                  }}
+                >
+                  Endgültig löschen
+                </button>
               </div>
             ))}
             <p className="meta" style={{ display: 'block', margin: '8px 4px' }}>
               „Wieder aufnehmen“ schickt eine neue Einladungsmail. Aufgaben und Kommentare von früher bleiben erhalten. Für ein neues Handy
-              muss niemand entfernt werden: Dort einfach mit der eigenen Mail-Adresse anmelden.
+              muss niemand entfernt werden: Dort einfach mit der eigenen Mail-Adresse anmelden. „Endgültig löschen“ ist für alle, die die JuKi
+              ganz verlassen haben.
             </p>
           </details>
         )}
