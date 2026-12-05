@@ -223,8 +223,8 @@ const zurueckLena = await leute(leitung.sitzung, { aktion: 'einladen', name: 'Le
 pruefe(zurueckLena.status === 200 && zurueckLena.body.person_id === ein.body.person_id, 'Entfernte Person wird beim Einladen wieder aufgenommen (gleiche Person)', JSON.stringify(zurueckLena.body))
 const lenaWieder = await admin.from('personen').select('entfernt_am, auth_user_id').eq('id', ein.body.person_id).single()
 pruefe(lenaWieder.data?.entfernt_am === null && !!lenaWieder.data?.auth_user_id, 'Lena ist nicht mehr entfernt und hat ein neues Konto')
-const lenaZurueck = await anmelden(LENA_NEU)
-pruefe(!!lenaZurueck.sitzung, 'Lena kann sich wieder anmelden')
+const lenaWiederDa = await anmelden(LENA_NEU)
+pruefe(!!lenaWiederDa.sitzung, 'Lena kann sich wieder anmelden')
 const altSitzung = await lena.c.auth.refreshSession()
 pruefe(!altSitzung.data.session, 'Die alte Anmeldung von vor dem Entfernen bleibt ungültig')
 
