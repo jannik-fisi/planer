@@ -140,9 +140,15 @@ function GastEinladenSheet({
     const { error } = await supabase.from('veranstaltung_gemeinden').insert({ veranstaltung_id: v.id, gemeinde_id: id })
     setLaeuft(false)
     if (error) return setFehler(fehlerText(error))
+    // Mit hinterlegter Mail-Adresse bekommt die Gemeinde automatisch eine Einladungs-Mail
+    const { data: hatMail } = await supabase.rpc('gemeinde_hat_mail', { p_gemeinde: id })
     schliessen()
     await geaendert(
-      `${gName} ist eingeladen. Die Gemeinde nutzt ihren bekannten Code${ich.istLeitung ? ' (steht unter Mitglieder → Gemeinden)' : ''}. Sag ihr Bescheid!`,
+      hatMail
+        ? `${gName} ist eingeladen und bekommt gleich eine Mail mit dem Link zur Veranstaltung.`
+        : `${gName} ist eingeladen. Für die Gemeinde ist keine Mail-Adresse hinterlegt – bitte per WhatsApp Bescheid geben${
+            ich.istLeitung ? ' (Code und Mail-Adresse unter Mitglieder → Gemeinden)' : ''
+          }.`,
     )
   }
 

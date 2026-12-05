@@ -18,6 +18,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 import { einzeilig, MailFehler, mailEingerichtet, mailSenden } from '../_shared/postausgang.ts'
+import { einladungSenden } from '../_shared/gemeinden.ts'
 
 const URL = Deno.env.get('SUPABASE_URL')!
 
@@ -555,6 +556,29 @@ Deno.serve(async (req) => {
       const r = await kommentarMelden(admin, id)
       console.log('erinnerungen: Kommentar', JSON.stringify(r))
       return antwort(200, { ok: true, ...r })
+    }
+
+    // Gemeinde zu einer Veranstaltung eingeladen: stößt die Datenbank an (Auslöser „gemeinde_eingeladen_melden“)
+    if (body.aktion === 'gemeinde_eingeladen') {
+      if (!(await jobTokenPasst(admin, req.headers.get('x-juki-job') ?? ''))) throw new Hinweis(401, 'Nicht erlaubt.')
+      const g = String(body.gemeinde ?? '')
+      const v = String(body.veranstaltung ?? '')
+      if (!/^[0-9a-f-]{36}$/i.test(g) || !/^[0-9a-f-]{36}$/i.test(v)) throw new Hinweis(400, 'Welche Einladung?')
+      let mail: string
+      try {
+        mail = await einladungSenden(admin, g, v)
+      } catch (e) {
+        mail = `Mail fehlgeschlagen: ${(e as Error).message}`
+      }
+      // Push an den Gast-Zugang (wenn dort eingeschaltet)
+      const erg: Ergebnis = { gesendet: 0, fehlgeschlagen: 0, ohneGeraet: 0 }
+      const { data: ver } = await admin.from('veranstaltungen').select('titel, datum').eq('id', v).maybeSingle()
+      const { data: gem } = await admin.from('gemeinden').select('gesperrt').eq('id', g).maybeSingle()
+      if (ver && gem && !gem.gesperrt && ver.datum >= heuteBerlin()) {
+        await anGemeinden(admin, [g], { titel: 'Neue Einladung', text: `${einzeilig(ver.titel)} am ${datumKurz(ver.datum)}`, url: `veranstaltungen/${v}`, tag: `einladung-${v}` }, erg)
+      }
+      console.log('erinnerungen: Gemeinde eingeladen', JSON.stringify({ mail, ...erg }))
+      return antwort(200, { ok: true, mail, ...erg })
     }
 
     // Alles andere nur angemeldet

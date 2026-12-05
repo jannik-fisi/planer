@@ -412,6 +412,21 @@ const wNochmal = await gaeste(leitung.sitzung, { aktion: 'willkommen', gemeinde_
 pruefe(wNochmal.status === 200 && (await warteAufMail(WILLKOMMEN, 'Willkommen im JuKi Planer', 1, 30)), 'Leitung kann die Willkommens-Mail nochmal senden', JSON.stringify(wNochmal.body))
 const wLena = await gaeste(lenaWiederDa.sitzung, { aktion: 'willkommen', gemeinde_id: gMail.body.gemeinde_id })
 pruefe(wLena.status === 403, 'Mitglieder schicken keine Willkommens-Mails', `Status ${wLena.status}`)
+
+// Einladungs-Mail (05.12.2026): Gemeinde zu einer Veranstaltung eingeladen → Datenbank stößt die Mail an
+const doppelWillkommen = await zaehle(WILLKOMMEN, 'Willkommen im JuKi Planer')
+await admin.from('gemeinde_kontakte').update({ willkommen_am: '2026-01-01T10:00:00Z' }).eq('gemeinde_id', gMail.body.gemeinde_id) // „schon länger willkommen“
+const ladeEin = await leitung.c.from('veranstaltung_gemeinden').insert({ veranstaltung_id: fest.data?.id, gemeinde_id: gMail.body.gemeinde_id })
+pruefe(!ladeEin.error, 'Leitung lädt St. Paul zum Fest ein', ladeEin.error?.message)
+const eMail = await warteAufMail(WILLKOMMEN, 'Einladung: E2E Ökumenisches Fest', 0, 30)
+pruefe(!!eMail, 'Die Gemeinde bekommt eine Einladungs-Mail zur Veranstaltung')
+if (eMail) {
+  const eText = await mailText(eMail.ID)
+  pruefe(eText.includes(`/veranstaltungen/${fest.data?.id}`) && !eText.includes(gMail.body.code), 'Die Einladung verlinkt die Veranstaltung und schickt den Code nicht nochmal', eText.slice(0, 300))
+}
+pruefe((await zaehle(WILLKOMMEN, 'Willkommen im JuKi Planer')) === doppelWillkommen, 'Wer schon willkommen war, bekommt keine zweite Willkommens-Mail')
+const hatMail = await leitung.c.rpc('gemeinde_hat_mail', { p_gemeinde: gMail.body.gemeinde_id })
+pruefe(hatMail.data === true, 'Die App erfährt, ob eine Mail-Adresse hinterlegt ist (ohne die Adresse)')
 const gFalsch = await gaeste(null, { aktion: 'anmelden', code: 'JUKI-AAAA-BBBB-CCCC' })
 pruefe(gFalsch.status === 401, 'Ein falscher Code wird abgelehnt', JSON.stringify(gFalsch.body))
 
