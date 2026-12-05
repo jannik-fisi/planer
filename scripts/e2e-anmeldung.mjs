@@ -427,6 +427,25 @@ if (eMail) {
 pruefe((await zaehle(WILLKOMMEN, 'Willkommen im JuKi Planer')) === doppelWillkommen, 'Wer schon willkommen war, bekommt keine zweite Willkommens-Mail')
 const hatMail = await leitung.c.rpc('gemeinde_hat_mail', { p_gemeinde: gMail.body.gemeinde_id })
 pruefe(hatMail.data === true, 'Die App erfährt, ob eine Mail-Adresse hinterlegt ist (ohne die Adresse)')
+
+// Gemeinde löschen (05.12.2026): z. B. Einzelperson, die nur einmal dabei war
+const einmal = await gaeste(leitung.sitzung, { aktion: 'anlegen', name: 'E2E Einmal-Gast', veranstaltung_id: fest.data?.id })
+const einmalGast = await alsGast(einmal.body.code)
+const einmalAufgabe = await admin.from('aufgaben').insert({ veranstaltung_id: fest.data?.id, titel: 'E2E Deko', faellig_am: bald, gemeinde_id: einmal.body.gemeinde_id }).select('id').single()
+const einmalKonto = (await admin.from('gemeinden').select('auth_user_id').eq('id', einmal.body.gemeinde_id).single()).data?.auth_user_id
+pruefe(!!einmalGast.c && !!einmalKonto && !einmalAufgabe.error, 'Einmal-Gast ist angemeldet und hat eine Aufgabe', einmalAufgabe.error?.message)
+const loeschLena = await gaeste(lenaWiederDa.sitzung, { aktion: 'loeschen', gemeinde_id: einmal.body.gemeinde_id })
+pruefe(loeschLena.status === 403, 'Mitglieder löschen keine Gemeinden', `Status ${loeschLena.status}`)
+const loesch = await gaeste(leitung.sitzung, { aktion: 'loeschen', gemeinde_id: einmal.body.gemeinde_id })
+pruefe(loesch.status === 200, 'Leitung löscht eine Gemeinde', JSON.stringify(loesch.body))
+const nochDa = await admin.from('gemeinden').select('id').eq('id', einmal.body.gemeinde_id)
+pruefe((nochDa.data ?? []).length === 0, '… die Gemeinde ist weg')
+const kontoDa = einmalKonto ? await admin.auth.admin.getUserById(einmalKonto) : null
+pruefe(!!kontoDa?.error || !kontoDa?.data?.user, '… das Gast-Konto ist gelöscht')
+const einmalCode = await gaeste(null, { aktion: 'anmelden', code: einmal.body.code })
+pruefe(einmalCode.status === 401, '… der Code gilt nicht mehr', `Status ${einmalCode.status}`)
+const freiWieder = await admin.from('aufgaben').select('gemeinde_id').eq('id', einmalAufgabe.data?.id).single()
+pruefe(!!freiWieder.data && freiWieder.data.gemeinde_id === null, '… ihre Aufgabe ist wieder frei')
 const gFalsch = await gaeste(null, { aktion: 'anmelden', code: 'JUKI-AAAA-BBBB-CCCC' })
 pruefe(gFalsch.status === 401, 'Ein falscher Code wird abgelehnt', JSON.stringify(gFalsch.body))
 

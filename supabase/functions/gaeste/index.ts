@@ -189,6 +189,26 @@ async function neuerCodeAktion({ admin, ich }: Kontext, b: Record<string, unknow
   return { code: anzeige(code), meldung: `Neuer Code für ${g.name}. Der alte gilt nicht mehr.` }
 }
 
+// Gemeinde ganz löschen (Owner, 05.12.2026) – z. B. Einzelpersonen, die nur einmal als „Gemeinde“ dabei waren.
+// Mit weg: Code, Gast-Konto (alle Geräte abgemeldet), Mail-Adresse, Einladungen, Termin-Zusagen, Kommentare.
+// Übernommene Aufgaben werden wieder frei (Datenbank: on delete set null).
+async function loeschen({ admin, ich }: Kontext, b: Record<string, unknown>) {
+  if (!ich.ist_leitung) throw new Hinweis(403, 'Gemeinden löscht nur die Leitung.')
+  if (typeof b.gemeinde_id !== 'string') throw new Hinweis(400, 'Gemeinde fehlt.')
+  const { data: g } = await admin.from('gemeinden').select('id, name, auth_user_id').eq('id', b.gemeinde_id).maybeSingle()
+  if (!g) throw new Hinweis(404, 'Diese Gemeinde gibt es nicht (mehr).')
+  const weg = await admin.from('gemeinden').delete().eq('id', g.id)
+  if (weg.error) {
+    console.error('gaeste: Gemeinde nicht gelöscht', weg.error)
+    throw new Hinweis(500, 'Die Gemeinde konnte nicht gelöscht werden.')
+  }
+  if (g.auth_user_id) {
+    const konto = await admin.auth.admin.deleteUser(g.auth_user_id)
+    if (konto.error) console.error('gaeste: Gast-Konto nicht gelöscht', konto.error)
+  }
+  return { meldung: `${g.name} ist gelöscht.` }
+}
+
 // ---------------------------------------------------------------------------
 // Einstieg
 // ---------------------------------------------------------------------------
@@ -229,6 +249,7 @@ Deno.serve(async (req) => {
     if (body.aktion === 'anlegen') return antwort(200, { ok: true, ...(await anlegen(k, body)) })
     if (body.aktion === 'neuer_code') return antwort(200, { ok: true, ...(await neuerCodeAktion(k, body)) })
     if (body.aktion === 'willkommen') return antwort(200, { ok: true, ...(await willkommen(k, body)) })
+    if (body.aktion === 'loeschen') return antwort(200, { ok: true, ...(await loeschen(k, body)) })
     throw new Hinweis(400, 'Unbekannte Aktion.')
   } catch (e) {
     if (e instanceof Hinweis) return antwort(e.status, { fehler: e.message })

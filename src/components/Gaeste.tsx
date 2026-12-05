@@ -284,6 +284,22 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
     setFrisch({ gemeinde: x.name, code: String(r.daten.code) })
     await laden()
   }
+  const loeschen = async (x: Gemeinde) => {
+    if (
+      !window.confirm(
+        `${x.name} ganz löschen?\n\nCode, Zugang und Mail-Adresse sind dann weg, ebenso Einladungen und Kommentare der Gemeinde. ` +
+          'Übernommene Aufgaben werden wieder frei. Das lässt sich nicht rückgängig machen.',
+      )
+    )
+      return
+    setLaeuft(x.id)
+    const r = await gaesteAufruf({ aktion: 'loeschen', gemeinde_id: x.id })
+    setLaeuft(null)
+    if (!r.ok) return meldung(r.fehler)
+    setOffen(null)
+    meldung(String(r.daten.meldung))
+    await laden()
+  }
   const anlegen = async (e: FormEvent) => {
     e.preventDefault()
     if (!neuName.trim()) return setNeuFehler('Bitte den Namen der Gemeinde eintragen.')
@@ -342,6 +358,12 @@ export function GemeindenVerwaltung({ meldung }: { meldung: (text: string) => vo
                       {x.gesperrt ? 'Freigeben' : 'Sperren'}
                     </button>
                   </div>
+                  <button className="btn no wide" style={{ marginTop: 10 }} disabled={laeuft === x.id} onClick={() => void loeschen(x)}>
+                    Gemeinde löschen
+                  </button>
+                  <p className="meta" style={{ display: 'block', margin: '6px 0 0' }}>
+                    Sperren: Zugang ruht und lässt sich wieder freigeben. Löschen: alles weg – gut für Gäste, die nur einmal dabei waren.
+                  </p>
                 </div>
               )}
             </div>
